@@ -193,11 +193,31 @@ C.GROUPS = {
               fmt = "num", dec = 0, min = -500, max = 1000, neutral = true },
             { id = "proteins", get = "getProteins", label = "Proteins",
               fmt = "num", dec = 0, min = -500, max = 1000, neutral = true },
-            -- Weight is the odd one: bad at BOTH ends.  Starving and obese are
-            -- both problems, and the healthy answer is the middle of the range.
+            -- Weight carries no colour either, for the same reason and after
+            -- the same search.
+            --
+            -- It was briefly `goodMid`, scoring badness as distance from the
+            -- MIDDLE of 30..130 -- which quietly declared 80 kg to be peak
+            -- health on no authority but the midpoint of a debug slider. That
+            -- is the identical invented-threshold defect the macros above were
+            -- just cleared of; it survived one round longer only because it
+            -- reads plausibly.
+            --
+            -- The search for a real band came back empty. PZ does have weight
+            -- TRAITS -- `UI_trait_underweight` "Low Weight",
+            -- `UI_trait_veryunderweight`, `UI_trait_overweight`,
+            -- `UI_trait_obese` "Very High Weight" -- but their definitions in
+            -- `media/scripts/generated/characters/character_traits.txt` carry
+            -- only `XPBoosts` and `MutuallyExclusiveTraits`. No kg boundary
+            -- appears anywhere in the readable tree; the numbers that assign
+            -- those traits live in Java.
+            --
+            -- Direction is not lost by going neutral: `rate = true` already
+            -- prints measured kg/h from this mod's own sampling, which is a
+            -- fact about this character rather than a guess about a band.
             { id = "weight",   get = "getWeight",   label = "Weight",
               fmt = "num", dec = 1, min = 30, max = 130,
-              rate = true, goodMid = true, suffix = " kg" },
+              rate = true, neutral = true, suffix = " kg" },
         },
     },
     {

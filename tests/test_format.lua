@@ -55,23 +55,13 @@ return function(H)
             assertNil(F.badness(def, 0, -500, 1000))
         end)
 
-        it("treats a goodMid stat as bad at BOTH ends", function()
-            -- Body weight, 30..130 kg. Starving and obese are both problems;
-            -- the middle is the healthy answer. Before goodMid existed, weight
-            -- was marked neither, so 35 kg coloured green.
-            local def = { goodMid = true }
-            assertNear(F.badness(def, 80, 30, 130), 0, 1e-9, "midpoint is healthy")
-            assertNear(F.badness(def, 30, 30, 130), 1, 1e-9, "starving is bad")
-            assertNear(F.badness(def, 130, 30, 130), 1, 1e-9, "obese is bad")
-            assertNear(F.badness(def, 55, 30, 130), 0.5, 1e-9)
-            assertNear(F.badness(def, 105, 30, 130), 0.5, 1e-9)
-        end)
-
-        it("keeps bar length independent of goodMid", function()
-            -- Length still says "how much", so 35 kg is a nearly-empty bar
-            -- that is also red. Length and colour disagree on purpose.
-            assertNear(F.fill(35, 30, 130), 0.05)
-            assertNear(F.badness({ goodMid = true }, 35, 30, 130), 0.9)
+        it("has no goodMid mechanism at all", function()
+            -- Removed with its only user. goodMid scored badness as distance
+            -- from the midpoint of the range, which declared 80 kg healthy on
+            -- the authority of a debug slider's bounds. An unknown key must
+            -- fall through to the default reading rather than be honoured.
+            assertNear(F.badness({ goodMid = true }, 80, 30, 130), 0.5,
+                1e-9, "goodMid is ignored, not interpreted")
         end)
     end)
 
@@ -394,13 +384,33 @@ return function(H)
                 assertTrue(found, "never found the calories def")
             end)
 
-        it("never marks a def both goodHigh and goodMid", function()
+        it("never marks a def both neutral and directional", function()
+            -- neutral means "no basis for a judgement"; goodHigh means "high is
+            -- healthy". A def claiming both is claiming and disclaiming an
+            -- opinion at once, and F.badness would silently honour neutral.
             for _, g in ipairs(C.GROUPS) do
                 for _, def in ipairs(g.stats) do
-                    assertTrue(not (def.goodHigh and def.goodMid),
-                        def.id .. " cannot be both goodHigh and goodMid")
+                    assertTrue(not (def.goodHigh and def.neutral),
+                        def.id .. " cannot be both neutral and goodHigh")
                 end
             end
+        end)
+
+        it("passes no colour judgement on weight", function()
+            -- No kg band for the weight traits exists in the readable tree:
+            -- character_traits.txt carries XPBoosts and exclusivity only.
+            local found = false
+            for _, g in ipairs(C.GROUPS) do
+                for _, def in ipairs(g.stats) do
+                    if def.id == "weight" then
+                        assertTrue(def.neutral, "weight must be neutral")
+                        assertTrue(def.rate,
+                            "weight keeps its measured rate, which is the honest trend")
+                        found = true
+                    end
+                end
+            end
+            assertTrue(found, "never found the weight def")
         end)
 
         it("has a visibility default for every group", function()

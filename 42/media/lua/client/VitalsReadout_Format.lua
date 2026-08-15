@@ -52,12 +52,14 @@ function F.badness(def, value, lo, hi)
     local p = F.pct(value, lo, hi)
     if p == nil then return nil end
     local t = p / 100
-    -- goodMid: bad at BOTH ends, healthy in the middle.  Body weight is the
-    -- case that forced this -- with only goodHigh/goodLow available it was
-    -- marked neither, so obesity coloured correctly and starvation coloured
-    -- GREEN.  A stat whose whole selling point is honest numbers must not
-    -- reassure you while you starve.
-    if def and def.goodMid then return math.abs(t - 0.5) * 2 end
+    -- There is deliberately no `goodMid` (bad at both ends, healthy in the
+    -- middle).  It existed for exactly one def -- body weight -- and scored
+    -- badness as distance from the midpoint of the range, which declared 80 kg
+    -- healthy on the authority of a debug slider's bounds and nothing else.
+    -- No kg band for the weight traits is discoverable in the readable tree,
+    -- so weight is `neutral` now and the mechanism went with it: a facility
+    -- whose only user was an invented threshold is an invitation to invent
+    -- another one.  Re-add it only alongside a band read out of the engine.
     if def and def.goodHigh then return 1 - t end
     return t
 end
