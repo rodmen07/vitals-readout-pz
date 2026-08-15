@@ -1,0 +1,28 @@
+# .gitattributes - line-ending policy for this repo.
+#
+# Inherited from the auto_pilot mod, where it was added after a real failure:
+# git's global core.autocrlf=true checked a shell script out with CRLF
+# terminators, and bash treats the trailing \r as part of each command, so
+# `bash sync_workshop.sh` died with
+#     sync_workshop.sh: line 9: $'\r': command not found
+# Without a .gitattributes that recurs on every checkout on every machine.
+#
+# This repo has no .sh files yet - its tooling is check.ps1 and deploy.ps1,
+# and PowerShell is happy with CRLF. The rule is here anyway because the cost
+# is nothing and the failure it prevents is one this codebase's sibling has
+# already paid for once.
+#
+# * text=auto  : git decides text vs binary and stores LF in the repo.
+#                Working-tree endings still follow core.autocrlf.
+# *.sh eol=lf  : shell scripts check out with LF ALWAYS, on every platform.
+#
+# Nothing here forces CRLF on anything.
+
+* text=auto
+*.sh text eol=lf
+
+# Lua sources are text; the poster is not.
+*.lua text
+*.md text
+*.info text
+*.png binary
