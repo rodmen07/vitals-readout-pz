@@ -51,6 +51,18 @@ function F.badness(def, value, lo, hi)
     return t
 end
 
+--- Bar fill as 0..1: where the value sits in its range.
+---
+--- Deliberately independent of goodHigh.  A bar answers "how much of this is
+--- there", and the answer for endurance 76% is three quarters full whether or
+--- not high endurance is good news; the colour is what says good or bad.
+--- @return number|nil  nil when there is no usable range, so no bar is drawn
+function F.fill(value, lo, hi)
+    local p = F.pct(value, lo, hi)
+    if p == nil then return nil end
+    return p / 100
+end
+
 local function _lerp(a, b, t) return a + (b - a) * t end
 
 --- Colour for a badness in 0..1: good -> warn at the midpoint -> bad.
@@ -165,6 +177,13 @@ function F.buildModel(snapshot, opts)
                             kind  = "row",
                             label = def.label,
                             value = F.formatValue(def, value, lo, hi),
+                            -- How full the bar is: raw position in range, NOT
+                            -- badness.  Endurance at 76% draws a bar three
+                            -- quarters full and coloured green; badness would
+                            -- draw it a quarter full, which reads as "nearly
+                            -- empty" for a stat that is nearly full.  Colour
+                            -- carries good/bad, length carries how much.
+                            fill  = F.fill(value, lo, hi),
                             r = r, g = g, b = b,
                         }
                         if def.rate and rateFn then
@@ -203,6 +222,7 @@ function F.buildModel(snapshot, opts)
                     label = part.name,
                     value = part.health
                         and string.format("%.0f hp", part.health) or "--",
+                    fill  = part.health and F.fill(part.health, 0, 100) or nil,
                     r = r, g = g, b = b,
                 }
                 local bits = {}

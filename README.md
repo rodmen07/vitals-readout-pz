@@ -22,8 +22,20 @@ Press **F7** to show or hide. Configure it under **Options > Mods > Vitals Reado
 | **Environment** | Wetness, temperature, discomfort, intoxication, nicotine withdrawal, fitness |
 | **Injuries** | Per wounded body part: health, bleed, scratch, cut, deep wound, bite, burn, fracture, stiffness, bandage life, wound infection |
 
-Rate-tracked stats also get a **rate column** (change per in-game hour) and an
-**ETA column** (time until the stat reaches its upper or lower limit).
+Every row draws a **bar** behind its value. Bar *length* is how much is there;
+bar *colour* is whether that is good news. Those are deliberately separate:
+endurance at 76% draws a bar three-quarters full **and** green, where colouring
+by length alone would call a nearly-full stat nearly-empty.
+
+Rate-tracked stats also get a **rate column** (change per in-game hour), and an
+optional **ETA column** (time until the stat reaches its upper or lower limit).
+The ETA is **off by default** — it competes with the bar for the same middle
+space, and "max in 19.3h" on every row is a column nobody acts on. Turning it on
+visibly narrows the bars, which is the honest trade rather than a hidden one.
+
+Columns are measured inward from the right edge and the bar takes the remainder,
+so enabling a column shrinks the bar instead of pushing anything off the panel.
+On a panel too narrow to hold a meaningful bar, the bars simply stop being drawn.
 
 Sections are individually toggleable; the panel shrinks to whatever is left.
 `Mind` and `Environment` are off by default because most players do not want
@@ -39,7 +51,8 @@ Under `Options > Mods > Vitals Readout`:
 - **Show HUD when the game starts**
 - **Lock position** — freezes the panel *and* makes mouse clicks pass through it
 - **Hide healthy zeros** — omits pain/poison/fever-type rows while they are at 0
-- **Show rate of change** / **Show time until limit**
+- **Show a bar behind each value** / **Show rate of change** / **Show time until
+  limit** (the last narrows the bars, and says so on its own label)
 - **Background opacity**, **panel width**
 - **Sample every N frames** — responsiveness vs. work per frame
 - **Rate averaging window** — in quarter game hours

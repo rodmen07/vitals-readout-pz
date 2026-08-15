@@ -55,10 +55,15 @@ local TICKS_DEF = {
       name = "Lock position (also lets clicks pass through the panel)" },
     { id = "hideZeros", key = "HIDE_ZEROS",
       name = "Hide healthy zeros (pain, poison, fever... when at 0)" },
+    { id = "showBars",  key = "SHOW_BARS",
+      name = "Show a bar behind each value" },
     { id = "showRates", key = "SHOW_RATES",
       name = "Show rate of change per game hour" },
+    -- Off by default: this and the bar compete for the same middle space, so
+    -- turning it on visibly narrows the bars.  The label says so rather than
+    -- leaving the player to wonder why their bars shrank.
     { id = "showEta",   key = "SHOW_ETA",
-      name = "Show time until a stat hits its limit" },
+      name = "Show time until a stat hits its limit (narrows the bars)" },
 }
 
 -- Numeric controls.  `scale` converts the slider's integer to the constant's

@@ -46,6 +46,29 @@ return function(H)
         end)
     end)
 
+    describe("Format.fill", function()
+        it("is the raw position in range, 0..1", function()
+            assertNear(F.fill(0.5, 0, 1), 0.5)
+            assertNear(F.fill(25, 0, 100), 0.25)
+            assertNear(F.fill(0, -1, 1), 0.5)
+        end)
+
+        it("ignores goodHigh -- length is 'how much', colour is 'good or bad'",
+            function()
+                -- Endurance at 76% must draw a bar three quarters FULL and
+                -- green. Deriving fill from badness instead would draw it a
+                -- quarter full, reading as nearly empty for a nearly-full stat.
+                local def = { goodHigh = true }
+                assertNear(F.fill(0.76, 0, 1), 0.76)
+                assertNear(F.badness(def, 0.76, 0, 1), 0.24)
+            end)
+
+        it("is nil without a usable range, so no bar is drawn", function()
+            assertNil(F.fill(0.5, 1, 1))
+            assertNil(F.fill(0.5, nil, nil))
+        end)
+    end)
+
     describe("Format.color", function()
         it("runs good -> warn -> bad across the badness scale", function()
             local r, g, b = F.color(0)
@@ -171,6 +194,24 @@ return function(H)
                   rateFn = function() return 0.062 end })
             assertNil(rows[2].rate)
             assertNil(rows[2].eta)
+        end)
+
+        it("carries a bar fill for every row that has a range", function()
+            local rows = F.buildModel(
+                snap({ endurance = 0.765 }, { endurance = { 0, 1 } }),
+                { groups = ONLY_NEEDS, rateFn = function() return nil end })
+            assertNear(rows[2].fill, 0.765)
+        end)
+
+        it("gives injury rows a fill from part health", function()
+            local rows = F.buildModel(
+                snap(nil, nil, { { name = "Neck", health = 40, fields = {
+                    { label = "bite", value = 5 } } } }),
+                { groups = { needs = false, nutrition = false,
+                             condition = false, mind = false,
+                             environment = false },
+                  rateFn = function() return nil end })
+            assertNear(rows[2].fill, 0.40)
         end)
 
         it("colours a healthy-high stat by how LOW it is", function()

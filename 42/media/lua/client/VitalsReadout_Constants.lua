@@ -71,12 +71,26 @@ C.RATE_EPSILON = 0.05
 C.ETA_MAX_HOURS = 72
 
 -- ── HUD layout ──────────────────────────────────────────────────────────────
+-- Columns are laid out from the RIGHT edge inward, and the bar takes whatever
+-- is left in the middle.  Fixed left-to-right offsets were the first attempt
+-- and they were wrong twice over: they left a wide dead gap between a short
+-- label and its value, and they had no idea how wide the panel actually was,
+-- so turning a column on pushed the last one off the edge.  Deriving from the
+-- right edge means the optional columns simply eat into the bar instead.
 C.PAD          = 8
 C.ROW_H        = 16
 C.HEADER_GAP   = 4
-C.COL_VALUE    = 128   -- right edge of the value column, relative to PAD
-C.COL_RATE     = 196   -- right edge of the rate column
-C.PANEL_W      = 340
+C.PANEL_W      = 360
+
+-- Widest label the panel has to fit is "Zombie infection"; the bar starts
+-- after this so a long label never runs under it.
+C.LABEL_W      = 92
+C.VALUE_W      = 56    -- right-aligned, e.g. "94.8 kg"
+C.RATE_W       = 68    -- right-aligned, e.g. "+18.3%/h"
+C.ETA_W        = 58    -- left-aligned,  e.g. "19.3h"
+C.BAR_GAP      = 6     -- breathing room between bar and value column
+C.BAR_INSET    = 3     -- vertical inset, so the bar is thinner than the row
+C.BAR_MIN_W    = 24    -- below this the bar is meaningless; draw none
 
 -- ── Option defaults ─────────────────────────────────────────────────────────
 -- Every one of these is overwritten at runtime by VitalsReadout_Options from
@@ -86,7 +100,13 @@ C.SHOW_ON_START   = 1      -- HUD visible when the game starts
 C.LOCKED          = false  -- locked = not draggable AND clicks pass through
 C.HIDE_ZEROS      = true   -- omit healthy-at-zero rows (pain, poison, fever...)
 C.SHOW_RATES      = true
-C.SHOW_ETA        = true
+C.SHOW_BARS       = true
+-- OFF by default, unlike rates.  The bar and the ETA compete for the same
+-- middle space, and an ETA is mostly noise: "max in 19.3h" on every row is a
+-- column of numbers nobody acts on.  It stays one tickbox away for the cases
+-- where it matters, and turning it on visibly narrows the bars -- which is the
+-- honest trade rather than a hidden one.
+C.SHOW_ETA        = false
 C.BG_ALPHA        = 0.55
 C.KEY_TOGGLE      = 0      -- resolved to Keyboard.KEY_F7 by Options at register
 

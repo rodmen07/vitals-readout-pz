@@ -216,6 +216,44 @@ end
 check(sawNeeds, "Needs section rendered")
 check(sawInjury, "injury row rendered")
 
+-- ── Column geometry never overflows the panel ───────────────────────────────
+-- The bar lives between the label and the value column, so its width is a
+-- residual: enabling the ETA column has to shrink the bar, not push the last
+-- column past the panel edge. That was exactly the failure of the previous
+-- fixed-offset layout, and it is invisible in a screenshot until a row is long
+-- enough to run off.
+
+print("\nColumn geometry:")
+local CO = VitalsReadout_Constants
+local function geom(w, rates, eta)
+    return VitalsReadout_HUD.columns(w, rates, eta)
+end
+
+do
+    local c = geom(360, true, false)
+    check(c.barX == CO.PAD + CO.LABEL_W, "bar starts after the label column")
+    check(c.barW >= CO.BAR_MIN_W, "default layout has a usable bar (" .. c.barW .. "px)")
+    check(c.valueRight <= 360 - CO.PAD, "value column inside the panel")
+    check(c.rateRight <= 360 - CO.PAD, "rate column inside the panel")
+
+    local withEta = geom(360, true, true)
+    check(withEta.barW < c.barW,
+        "enabling the ETA narrows the bar (" .. c.barW .. " -> " .. withEta.barW .. ")")
+    check(withEta.etaLeft + CO.ETA_W <= 360 - CO.PAD + 4,
+        "ETA column still inside the panel")
+
+    -- Narrowest the width slider allows, everything switched on.
+    local tight = geom(240, true, true)
+    check(tight.barW >= 0, "narrow panel never yields a negative bar width")
+    check(tight.barW < CO.BAR_MIN_W,
+        "narrow panel drops the bar rather than smearing it over the labels")
+    check(tight.valueRight <= 240 - CO.PAD, "value column inside a narrow panel")
+
+    -- Widest the slider allows: the bar should absorb the extra room.
+    local wide = geom(640, true, true)
+    check(wide.barW > withEta.barW, "extra panel width goes to the bar")
+end
+
 -- ── No bare '%' in any options-page string ──────────────────────────────────
 -- Vanilla's mod options panel runs every label through Translator.getText,
 -- which hands it to Java's String.format. A label containing "(%)" therefore

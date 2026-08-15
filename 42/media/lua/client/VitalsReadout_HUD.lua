@@ -43,6 +43,45 @@ function VitalsReadout_HUD.heightFor(rowCount, rowH)
     return C.PAD * 2 + rowH * (rowCount + 1) + C.HEADER_GAP
 end
 
+--- Column geometry for a given panel width.
+---
+--- Pure arithmetic, split out of render() for the same reason Format is split
+--- out of the HUD: "can the bar overflow the panel" should be answerable by a
+--- test, not by squinting at a screenshot. The optional columns are measured
+--- inward from the right edge and the bar gets the remainder, so enabling one
+--- shrinks the bar instead of pushing the last column off the edge -- which is
+--- what the previous fixed-offset layout did.
+---
+--- barW can come out zero or negative on a very narrow panel; it is clamped to
+--- zero and the caller declines to draw below BAR_MIN_W, so a squeezed panel
+--- loses its bars rather than drawing a smear over the labels.
+--- @param width number|nil
+--- @param showRates boolean|nil  defaults to the live constant
+--- @param showEta boolean|nil    defaults to the live constant
+--- @return table {barX, barW, valueRight, rateRight, etaLeft}
+function VitalsReadout_HUD.columns(width, showRates, showEta)
+    if showRates == nil then showRates = C.SHOW_RATES end
+    if showEta   == nil then showEta   = C.SHOW_ETA end
+
+    local right = (width or C.PANEL_W) - C.PAD
+    local etaW  = showEta  and C.ETA_W  or 0
+    local rateW = showRates and C.RATE_W or 0
+
+    local rateRight  = right - etaW
+    local valueRight = rateRight - rateW
+    local barX = C.PAD + C.LABEL_W
+    local barW = valueRight - C.VALUE_W - C.BAR_GAP - barX
+    if barW < 0 then barW = 0 end
+
+    return {
+        barX       = barX,
+        barW       = barW,
+        valueRight = valueRight,
+        rateRight  = rateRight,
+        etaLeft    = rateRight + 4,
+    }
+end
+
 --- The panel's title, carrying the version of the code actually loaded.  The
 --- alternative — trusting the mod list — answers "which version is installed",
 --- which is a different question from "which version is running" the moment a
@@ -159,6 +198,11 @@ function VitalsReadout_HUD:render()
         self:clampToScreen()
     end
 
+    -- Columns, measured inward from the right edge.  Whatever is left between
+    -- the label and the value column is the bar; turning the ETA on narrows
+    -- the bar rather than pushing anything off the panel.
+    local cols = VitalsReadout_HUD.columns(self:getWidth() or C.PANEL_W)
+
     for _, row in ipairs(rows) do
         if row.kind == "header" then
             self:drawText(row.label, x, y,
@@ -170,16 +214,30 @@ function VitalsReadout_HUD:render()
             self:drawText(row.label, x, y,
                 C.COLOR_DIM.r, C.COLOR_DIM.g, C.COLOR_DIM.b, 1, FONT)
         else
+            -- Bar first, so the value text can never end up underneath it.
+            -- NOTE the argument order: drawRect takes alpha FIRST, drawText
+            -- takes it LAST.  See the header comment.
+            if C.SHOW_BARS and row.fill and cols.barW >= C.BAR_MIN_W then
+                local bh = rowH - C.BAR_INSET * 2
+                self:drawRect(cols.barX, y + C.BAR_INSET, cols.barW, bh,
+                    0.30, 0.16, 0.18, 0.22)
+                local fw = math.floor(cols.barW * row.fill)
+                if fw > 0 then
+                    self:drawRect(cols.barX, y + C.BAR_INSET, fw, bh,
+                        0.85, row.r or 1, row.g or 1, row.b or 1)
+                end
+            end
+
             self:drawText(row.label, x, y,
                 C.COLOR_LABEL.r, C.COLOR_LABEL.g, C.COLOR_LABEL.b, 1, FONT)
-            self:drawTextRight(row.value, x + C.COL_VALUE, y,
+            self:drawTextRight(row.value, cols.valueRight, y,
                 row.r or 1, row.g or 1, row.b or 1, 1, FONT)
             if row.rate then
-                self:drawTextRight(row.rate, x + C.COL_RATE, y,
+                self:drawTextRight(row.rate, cols.rateRight, y,
                     C.COLOR_DIM.r, C.COLOR_DIM.g, C.COLOR_DIM.b, 1, FONT)
             end
             if row.eta then
-                self:drawText(row.eta, x + C.COL_RATE + 8, y,
+                self:drawText(row.eta, cols.etaLeft, y,
                     C.COLOR_DIM.r, C.COLOR_DIM.g, C.COLOR_DIM.b, 1, FONT)
             end
         end
