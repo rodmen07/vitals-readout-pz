@@ -164,17 +164,35 @@ C.GROUPS = {
             { id = "calories", get = "getCalories", label = "Calories",
               fmt = "num", dec = 0, min = -2200, max = 3700,
               rate = true, goodHigh = true },
-            -- The three macros are goodHigh for the same reason calories is:
-            -- they are stores you deplete, and a negative number is a deficit,
-            -- not an achievement.  They were left unmarked at first, which made
-            -- "Carbs -20" draw a calm green bar while the character ran on
-            -- empty -- precisely backwards.
+            -- The three macros carry NO colour judgement, and that is a
+            -- conclusion rather than an omission.
+            --
+            -- They were briefly goodHigh, on the reasoning that a store you
+            -- deplete is bad when it runs negative. Two pieces of evidence
+            -- falsified that:
+            --   * Vanilla never shows these numbers to a player at all.
+            --     ISCharacterScreen.lua displays Weight and nothing else from
+            --     getNutrition(); no vanilla UI judges a macro level, and
+            --     nothing in the whole 42.20.2 Lua tree defines a healthy band
+            --     for one. Every Carbohydrates/Lipids/Proteins hit in that tree
+            --     is ITEM content (how much a food carries), not a character
+            --     threshold.
+            --   * Observed live on a healthy character: 100% body health, 8.5%
+            --     hunger, and Carbs -31 with Lipids -3. Negative macros are the
+            --     NORMAL state, so neither the sign nor position-in-range says
+            --     anything about health.
+            --
+            -- With no band to key on, any colour here is an invented threshold
+            -- dressed as a measurement -- exactly the guessing this mod exists
+            -- to replace. So the number and the bar LENGTH are shown (both are
+            -- facts) and the colour stays neutral. If a real band is ever found
+            -- in the engine, key on that and delete this note.
             { id = "carbs",    get = "getCarbohydrates", label = "Carbs",
-              fmt = "num", dec = 0, min = -500, max = 1000, goodHigh = true },
+              fmt = "num", dec = 0, min = -500, max = 1000, neutral = true },
             { id = "lipids",   get = "getLipids",   label = "Lipids",
-              fmt = "num", dec = 0, min = -500, max = 1000, goodHigh = true },
+              fmt = "num", dec = 0, min = -500, max = 1000, neutral = true },
             { id = "proteins", get = "getProteins", label = "Proteins",
-              fmt = "num", dec = 0, min = -500, max = 1000, goodHigh = true },
+              fmt = "num", dec = 0, min = -500, max = 1000, neutral = true },
             -- Weight is the odd one: bad at BOTH ends.  Starving and obese are
             -- both problems, and the healthy answer is the middle of the range.
             { id = "weight",   get = "getWeight",   label = "Weight",

@@ -45,6 +45,16 @@ return function(H)
             assertNear(F.badness(def, 0, 0, 1), 1)
         end)
 
+        it("returns nil for a neutral def, whatever the value", function()
+            -- nil means "no opinion", which F.color renders as the plain label
+            -- colour. Distinct from a missing range, which is also nil but for
+            -- a different reason -- both correctly produce no colour claim.
+            local def = { neutral = true }
+            assertNil(F.badness(def, -31, -500, 1000))
+            assertNil(F.badness(def, 900, -500, 1000))
+            assertNil(F.badness(def, 0, -500, 1000))
+        end)
+
         it("treats a goodMid stat as bad at BOTH ends", function()
             -- Body weight, 30..130 kg. Starving and obese are both problems;
             -- the middle is the healthy answer. Before goodMid existed, weight
@@ -346,26 +356,43 @@ return function(H)
             end
         end)
 
-        it("marks every depletable nutrient as goodHigh", function()
-            -- Calories, carbs, lipids and proteins are all stores you run
-            -- down, so a negative number is a deficit. Leaving any of them
-            -- unmarked makes the bar go green as the character empties out --
-            -- which is what "Carbs -20" drawing calm green actually did.
-            local nutrients = { calories = true, carbs = true,
-                                lipids = true, proteins = true }
+        it("passes no colour judgement on the three macros", function()
+            -- Deliberate, and a conclusion rather than an oversight: vanilla
+            -- shows no macro number to players, nothing in the 42.20.2 Lua tree
+            -- defines a healthy band, and a healthy character was observed with
+            -- Carbs -31 / Lipids -3, so neither sign nor range position means
+            -- anything. Colouring them would be an invented threshold.
+            local macros = { carbs = true, lipids = true, proteins = true }
+            local seen = {}
             for _, g in ipairs(C.GROUPS) do
                 for _, def in ipairs(g.stats) do
-                    if nutrients[def.id] then
-                        assertTrue(def.goodHigh,
-                            def.id .. " must be goodHigh (depletable store)")
-                        nutrients[def.id] = false
+                    if macros[def.id] then
+                        assertTrue(def.neutral, def.id .. " must be neutral")
+                        assertTrue(not def.goodHigh and not def.goodMid,
+                            def.id .. " must carry no direction")
+                        seen[def.id] = true
                     end
                 end
             end
-            for id, missing in pairs(nutrients) do
-                assertTrue(not missing, "never found a def for " .. id)
+            for id in pairs(macros) do
+                assertTrue(seen[id], "never found a def for " .. id)
             end
         end)
+
+        it("still judges calories, which is the store starvation keys on",
+            function()
+                local found = false
+                for _, g in ipairs(C.GROUPS) do
+                    for _, def in ipairs(g.stats) do
+                        if def.id == "calories" then
+                            assertTrue(def.goodHigh, "calories stays goodHigh")
+                            assertTrue(not def.neutral)
+                            found = true
+                        end
+                    end
+                end
+                assertTrue(found, "never found the calories def")
+            end)
 
         it("never marks a def both goodHigh and goodMid", function()
             for _, g in ipairs(C.GROUPS) do

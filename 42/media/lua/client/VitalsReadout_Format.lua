@@ -44,6 +44,11 @@ end
 --- panel: the player learns "green good, red bad" once and it holds for
 --- endurance (where 100% is good) and hunger (where it is not) alike.
 function F.badness(def, value, lo, hi)
+    -- neutral: the engine offers no basis for calling this value good or bad,
+    -- so the mod declines to.  nil flows to F.color's neutral fallback, and the
+    -- row renders in the plain label colour with its bar length intact -- the
+    -- number and the length are facts, the colour would have been a guess.
+    if def and def.neutral then return nil end
     local p = F.pct(value, lo, hi)
     if p == nil then return nil end
     local t = p / 100
