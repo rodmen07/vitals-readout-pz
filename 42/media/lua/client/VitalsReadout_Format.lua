@@ -1,0 +1,225 @@
+-- VitalsReadout_Format.lua
+-- Turns a snapshot into the exact list of rows the HUD draws.
+--
+-- Pure: no engine calls, no clock, no player, no drawing.  buildModel() takes a
+-- snapshot table and returns an array of row tables, and the HUD's render loop
+-- does nothing but walk that array and call drawText.  Every decision worth
+-- getting right — which rows appear, what the numbers say, what colour they
+-- are — therefore happens in a function that plain lua5.1 can call, and
+-- tests/test_format.lua calls all of them.
+--
+-- This split is deliberate and is the one architectural rule of the mod: the
+-- HUD must stay too dumb to be wrong.  A formatting bug found in game should be
+-- reproducible in a test without launching Project Zomboid, and it is only ever
+-- that way if the layer holding the logic never touches ISUI.
+--
+-- Row shapes produced:
+--   { kind = "header", label = <string> }
+--   { kind = "row",    label, value, rate, eta, r, g, b }
+--   { kind = "sub",    label }                     -- indented detail line
+--   { kind = "note",   label }                     -- dimmed status message
+
+VitalsReadout_Format = {}
+local F = VitalsReadout_Format
+local C = VitalsReadout_Constants
+
+-- ── Numbers ─────────────────────────────────────────────────────────────────
+
+--- Position of `value` inside `lo..hi`, as 0..100.  Clamped, because the engine
+--- does occasionally report a value a hair outside the range it advertises and
+--- "-0.3%" in the HUD is a worse answer than "0.0%".
+function F.pct(value, lo, hi)
+    if type(value) ~= "number" or type(lo) ~= "number"
+        or type(hi) ~= "number" or hi <= lo then
+        return nil
+    end
+    local t = (value - lo) / (hi - lo) * 100
+    if t < 0 then return 0 end
+    if t > 100 then return 100 end
+    return t
+end
+
+--- How bad this value is, 0 (healthy) to 1 (worst), honouring def.goodHigh.
+--- One scale for every row is what lets a single colour rule cover the whole
+--- panel: the player learns "green good, red bad" once and it holds for
+--- endurance (where 100% is good) and hunger (where it is not) alike.
+function F.badness(def, value, lo, hi)
+    local p = F.pct(value, lo, hi)
+    if p == nil then return nil end
+    local t = p / 100
+    if def and def.goodHigh then return 1 - t end
+    return t
+end
+
+local function _lerp(a, b, t) return a + (b - a) * t end
+
+--- Colour for a badness in 0..1: good -> warn at the midpoint -> bad.
+--- @return number r, number g, number b
+function F.color(badness)
+    if type(badness) ~= "number" then
+        return C.COLOR_LABEL.r, C.COLOR_LABEL.g, C.COLOR_LABEL.b
+    end
+    if badness < 0 then badness = 0 end
+    if badness > 1 then badness = 1 end
+    local from, to, t
+    if badness < 0.5 then
+        from, to, t = C.COLOR_GOOD, C.COLOR_WARN, badness / 0.5
+    else
+        from, to, t = C.COLOR_WARN, C.COLOR_BAD, (badness - 0.5) / 0.5
+    end
+    return _lerp(from.r, to.r, t), _lerp(from.g, to.g, t), _lerp(from.b, to.b, t)
+end
+
+--- The value column: a percentage of range, or a raw number with the def's
+--- decimals and suffix.
+function F.formatValue(def, value, lo, hi)
+    if type(value) ~= "number" then return "--" end
+    if def.fmt == "num" then
+        local dec = def.dec or 0
+        return string.format("%." .. dec .. "f%s", value, def.suffix or "")
+    end
+    local p = F.pct(value, lo, hi)
+    if p == nil then return string.format("%.2f", value) end
+    return string.format("%.1f%%", p)
+end
+
+--- The rate column.  Percentage-formatted stats report percentage POINTS per
+--- game hour (so "+6.2%/h" on hunger means 6.2 points of the bar per hour, not
+--- 6.2% of the current value — the compounding reading would be wrong and is
+--- the easy mistake here).  Raw stats report raw units per hour.
+function F.formatRate(def, rate, lo, hi)
+    if type(rate) ~= "number" then return nil end
+    if def.fmt == "num" then
+        local dec = def.dec or 0
+        if math.abs(rate) < (10 ^ -dec) / 2 then return nil end
+        return string.format("%+." .. dec .. "f/h", rate)
+    end
+    if type(lo) ~= "number" or type(hi) ~= "number" or hi <= lo then
+        return nil
+    end
+    local pctPerHour = rate / (hi - lo) * 100
+    if math.abs(pctPerHour) < C.RATE_EPSILON then return nil end
+    return string.format("%+.1f%%/h", pctPerHour)
+end
+
+--- The ETA column.  Sub-hour arrivals are printed in minutes because "in 0.3h"
+--- is a number the player has to convert before it means anything.
+function F.formatEta(hours, bound, lo)
+    if type(hours) ~= "number" then return nil end
+    local which = (bound ~= nil and lo ~= nil and bound <= lo) and "min" or "max"
+    if hours < 1 then
+        return string.format("%s in %dm", which, math.max(1, math.floor(hours * 60)))
+    end
+    return string.format("%s in %.1fh", which, hours)
+end
+
+-- ── Model ───────────────────────────────────────────────────────────────────
+
+--- Should this row be omitted under the "hide healthy zeros" option?
+---
+--- Only defs marked zeroOK are eligible: those are the stats whose healthy
+--- state IS zero (pain, poison, zombie fever).  Hunger is never hidden at 0,
+--- because "hunger 0%" is information the player asked for.
+local function _isHiddenZero(def, value, lo, hi, opts)
+    if not opts.hideZeros then return false end
+    if not def.zeroOK then return false end
+    local p = F.pct(value, lo, hi)
+    return p ~= nil and p < 0.05
+end
+
+--- Build the full row list for a snapshot.
+---
+--- @param snapshot table  from VitalsReadout_Data.snapshot
+--- @param opts table|nil  {
+---     groups   = { [groupId] = boolean },  -- visibility; default all on
+---     hideZeros, showRates, showEta = boolean,
+---     rateFn   = function(id) -> number|nil,  -- defaults to Rates.slope
+---   }
+--- @return table  array of rows
+function F.buildModel(snapshot, opts)
+    opts = opts or {}
+    local groups = opts.groups or {}
+    local rows = {}
+
+    local rateFn = opts.rateFn
+    if rateFn == nil and VitalsReadout_Rates then
+        rateFn = VitalsReadout_Rates.slope
+    end
+
+    if type(snapshot) ~= "table" or type(snapshot.values) ~= "table" then
+        rows[#rows + 1] = { kind = "note", label = "No character data." }
+        return rows
+    end
+
+    for _, group in ipairs(C.GROUPS) do
+        if groups[group.id] ~= false then
+            local body = {}
+            for _, def in ipairs(group.stats) do
+                local value = snapshot.values[def.id]
+                if value ~= nil then
+                    local range = snapshot.ranges[def.id] or {}
+                    local lo, hi = range[1], range[2]
+                    if not _isHiddenZero(def, value, lo, hi, opts) then
+                        local r, g, b = F.color(F.badness(def, value, lo, hi))
+                        local row = {
+                            kind  = "row",
+                            label = def.label,
+                            value = F.formatValue(def, value, lo, hi),
+                            r = r, g = g, b = b,
+                        }
+                        if def.rate and rateFn then
+                            local slope = rateFn(def.id)
+                            if opts.showRates ~= false then
+                                row.rate = F.formatRate(def, slope, lo, hi)
+                            end
+                            if opts.showEta ~= false and VitalsReadout_Rates then
+                                local h, bound =
+                                    VitalsReadout_Rates.eta(value, slope, lo, hi)
+                                row.eta = F.formatEta(h, bound, lo)
+                            end
+                        end
+                        body[#body + 1] = row
+                    end
+                end
+            end
+            -- A group whose every row was hidden contributes no header either;
+            -- a lone "Condition" heading over nothing is worse than silence.
+            if #body > 0 then
+                rows[#rows + 1] = { kind = "header", label = group.title }
+                for _, r in ipairs(body) do rows[#rows + 1] = r end
+            end
+        end
+    end
+
+    if groups[C.INJURY_GROUP_ID] ~= false then
+        local inj = snapshot.injuries or {}
+        if #inj > 0 then
+            rows[#rows + 1] = { kind = "header", label = C.INJURY_GROUP_TITLE }
+            for _, part in ipairs(inj) do
+                local r, g, b = F.color(
+                    part.health and (1 - (part.health / 100)) or 0.5)
+                rows[#rows + 1] = {
+                    kind  = "row",
+                    label = part.name,
+                    value = part.health
+                        and string.format("%.0f hp", part.health) or "--",
+                    r = r, g = g, b = b,
+                }
+                local bits = {}
+                for _, f in ipairs(part.fields) do
+                    bits[#bits + 1] = string.format("%s %.0f", f.label, f.value)
+                end
+                if #bits > 0 then
+                    rows[#rows + 1] = {
+                        kind = "sub", label = table.concat(bits, "  "),
+                    }
+                end
+            end
+        end
+    end
+
+    if #rows == 0 then
+        rows[#rows + 1] = { kind = "note", label = "Nothing to show — enable a section in Options > Mods." }
+    end
+    return rows
+end

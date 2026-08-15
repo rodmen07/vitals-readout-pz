@@ -1,0 +1,5 @@
+Build 42 mods are laid out as <mod>/<pzversion>/media/... with an optional
+common/ alongside for assets shared across game versions. Nothing is shared yet
+(this mod is B42-only), but the folder is kept so the layout matches what the
+loader expects and so a future 41/ payload has somewhere obvious to put shared
+files.

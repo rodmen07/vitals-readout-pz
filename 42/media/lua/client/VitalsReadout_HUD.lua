@@ -1,0 +1,259 @@
+-- VitalsReadout_HUD.lua
+-- The on-screen panel.  Deliberately the dumbest file in the mod: it walks the
+-- row array VitalsReadout_Format produced and calls drawText once per row.  It
+-- decides nothing about content, formats no numbers, and reads no stats.
+--
+-- ── Draw-call signatures (the classic PZ footgun) ──────────────────────────
+-- ISUIElement's two drawing families take their alpha at OPPOSITE ends:
+--     drawText(str, x, y, r, g, b, a, font)   -- alpha LAST
+--     drawRect(x, y, w, h, a, r, g, b)        -- alpha FIRST
+-- Verified at client/ISUI/ISUIElement.lua:1293 and :1191 respectively.  Getting
+-- these the wrong way round produces a panel that renders but is silently the
+-- wrong colour, which is a genuinely annoying thing to chase.
+--
+-- ── Click-through ──────────────────────────────────────────────────────────
+-- A HUD that swallows mouse clicks over its own rectangle makes the game worse
+-- every time the player tries to click something behind it.  ISPanel:onMouseDown
+-- (client/ISUI/ISPanel.lua:49-50) opens with:
+--     if not self.moveWithMouse then return self:isWantMouseEvents() end
+-- so a panel with moveWithMouse=false that does not want mouse events returns
+-- false from onMouseDown and the click falls through to the world.  That is the
+-- mechanism behind the "Lock position" option: locked is not merely
+-- undraggable, it is genuinely transparent to the mouse.
+
+require "ISUI/ISPanel"
+
+VitalsReadout_HUD = ISPanel:derive("VitalsReadout_HUD")
+VitalsReadout_HUD.instance = nil
+
+local C = VitalsReadout_Constants
+local POS_MODDATA_KEY = "VitalsReadout_HUDPos"
+
+local FONT = UIFont.Small
+
+-- ── Geometry ────────────────────────────────────────────────────────────────
+
+--- Panel height for a row count, including the title row and padding.  Pure
+--- arithmetic, split out so the height can be asserted without a live panel.
+--- @param rowCount number
+--- @param rowH number
+--- @return number
+function VitalsReadout_HUD.heightFor(rowCount, rowH)
+    rowH = rowH or C.ROW_H
+    return C.PAD * 2 + rowH * (rowCount + 1) + C.HEADER_GAP
+end
+
+--- The panel's title, carrying the version of the code actually loaded.  The
+--- alternative — trusting the mod list — answers "which version is installed",
+--- which is a different question from "which version is running" the moment a
+--- deploy half-completes.
+--- @param version string|nil
+--- @return string
+function VitalsReadout_HUD.formatTitle(version)
+    if type(version) ~= "string" or version == "" then
+        return "Vitals Readout"
+    end
+    return "Vitals Readout  v" .. version
+end
+
+-- ── Construction ────────────────────────────────────────────────────────────
+
+function VitalsReadout_HUD:new(x, y)
+    local o = ISPanel:new(x, y, C.PANEL_W, 200)
+    setmetatable(o, self)
+    self.__index = self
+    o.background = true
+    o.backgroundColor = { r = 0, g = 0, b = 0, a = C.BG_ALPHA }
+    o.borderColor = { r = 0.4, g = 0.4, b = 0.45, a = 0.8 }
+    o.moveWithMouse = not C.LOCKED
+    o.rowH = C.ROW_H
+    return o
+end
+
+function VitalsReadout_HUD:createChildren()
+    ISPanel.createChildren(self)
+    -- Row height follows the player's font, not a hard-coded pixel count: PZ's
+    -- UI scaling option changes the Small font's height, and a fixed 16 would
+    -- overlap rows at 1.5x and leave gaps at 0.75x.
+    local ok, h = pcall(function()
+        return getTextManager():getFontHeight(FONT)
+    end)
+    if ok and type(h) == "number" and h > 0 then
+        self.rowH = h + 2
+    end
+    self:applyLock(C.LOCKED)
+end
+
+--- Pull the panel fully back on screen.
+---
+--- The panel's height is not fixed: it grows as sections are enabled and as
+--- body parts get wounded, and it grows DOWNWARD from a position the player
+--- chose when it was shorter.  Parked near the bottom of the screen — which is
+--- where a HUD naturally ends up — a character picking up two injuries pushes
+--- the Injuries block straight off the bottom edge, and the rows the player
+--- most wanted to see are the ones that vanish.
+---
+--- Called after every height change rather than only on open, because the
+--- height change IS the event that pushes it off.
+function VitalsReadout_HUD:clampToScreen()
+    local ok, sw, sh = pcall(function()
+        return getCore():getScreenWidth(), getCore():getScreenHeight()
+    end)
+    if not ok or type(sw) ~= "number" or type(sh) ~= "number" then return end
+
+    local w, h = self:getWidth() or 0, self:getHeight() or 0
+    local x, y = self:getX() or 0, self:getY() or 0
+    local nx, ny = x, y
+
+    if x + w > sw then nx = sw - w end
+    if y + h > sh then ny = sh - h end
+    -- Clamp the top-left corner last: on a panel taller than the screen the
+    -- two rules above would push it up past y=0, hiding the title and the
+    -- first section, which is worse than losing the tail.
+    if nx < 0 then nx = 0 end
+    if ny < 0 then ny = 0 end
+
+    if nx ~= x then self:setX(nx) end
+    if ny ~= y then self:setY(ny) end
+end
+
+--- Apply the lock state: draggable and mouse-capturing, or frozen and
+--- click-through.  Called at construction and again whenever the options page
+--- is saved, so toggling it takes effect without reopening the HUD.
+function VitalsReadout_HUD:applyLock(locked)
+    self.moveWithMouse = not locked
+    -- setWantMouseEvents needs the java object, which exists only once the
+    -- element has been instantiated; pcall covers the pre-instantiation call.
+    pcall(function() self:setWantMouseEvents(not locked) end)
+end
+
+-- ── Rendering ───────────────────────────────────────────────────────────────
+
+function VitalsReadout_HUD:render()
+    ISPanel.render(self)
+
+    self.backgroundColor.a = C.BG_ALPHA
+
+    local rowH = self.rowH or C.ROW_H
+    local x = C.PAD
+    local y = C.PAD
+
+    self:drawText(VitalsReadout_HUD.formatTitle(C.VERSION), x, y,
+        C.COLOR_HEADER.r, C.COLOR_HEADER.g, C.COLOR_HEADER.b, 1, FONT)
+    y = y + rowH + C.HEADER_GAP
+
+    -- The snapshot is taken by Main on its sampling interval, not here: render
+    -- runs per frame and re-reading two dozen Java accessors 60 times a second
+    -- to redraw numbers that move once a game minute would be pure waste.
+    local snapshot = VitalsReadout_Main and VitalsReadout_Main.getSnapshot()
+    local rows = VitalsReadout_Format.buildModel(snapshot, {
+        groups    = C.GROUP_VISIBLE,
+        hideZeros = C.HIDE_ZEROS,
+        showRates = C.SHOW_RATES,
+        showEta   = C.SHOW_ETA,
+    })
+
+    local wantH = VitalsReadout_HUD.heightFor(#rows, rowH)
+    if math.abs((self:getHeight() or 0) - wantH) > 1 then
+        self:setHeight(wantH)
+        self:clampToScreen()
+    end
+
+    for _, row in ipairs(rows) do
+        if row.kind == "header" then
+            self:drawText(row.label, x, y,
+                C.COLOR_HEADER.r, C.COLOR_HEADER.g, C.COLOR_HEADER.b, 1, FONT)
+        elseif row.kind == "sub" then
+            self:drawText("   " .. row.label, x, y,
+                C.COLOR_DIM.r, C.COLOR_DIM.g, C.COLOR_DIM.b, 1, FONT)
+        elseif row.kind == "note" then
+            self:drawText(row.label, x, y,
+                C.COLOR_DIM.r, C.COLOR_DIM.g, C.COLOR_DIM.b, 1, FONT)
+        else
+            self:drawText(row.label, x, y,
+                C.COLOR_LABEL.r, C.COLOR_LABEL.g, C.COLOR_LABEL.b, 1, FONT)
+            self:drawTextRight(row.value, x + C.COL_VALUE, y,
+                row.r or 1, row.g or 1, row.b or 1, 1, FONT)
+            if row.rate then
+                self:drawTextRight(row.rate, x + C.COL_RATE, y,
+                    C.COLOR_DIM.r, C.COLOR_DIM.g, C.COLOR_DIM.b, 1, FONT)
+            end
+            if row.eta then
+                self:drawText(row.eta, x + C.COL_RATE + 8, y,
+                    C.COLOR_DIM.r, C.COLOR_DIM.g, C.COLOR_DIM.b, 1, FONT)
+            end
+        end
+        y = y + rowH
+    end
+end
+
+-- ── Position persistence ────────────────────────────────────────────────────
+-- Stored per character in ModData rather than in the options file, because a
+-- position that is right on one screen is wrong on another and the options file
+-- is shared across characters.
+
+local function _savePosition(panel)
+    pcall(function()
+        local player = VitalsReadout_Data.player()
+        if not player then return end
+        player:getModData()[POS_MODDATA_KEY] = {
+            x = panel:getX(), y = panel:getY(),
+        }
+    end)
+end
+
+local function _loadPosition(panel)
+    pcall(function()
+        local player = VitalsReadout_Data.player()
+        if not player then return end
+        local pos = player:getModData()[POS_MODDATA_KEY]
+        if type(pos) == "table" and tonumber(pos.x) and tonumber(pos.y) then
+            panel:setX(pos.x)
+            panel:setY(pos.y)
+        end
+    end)
+end
+
+-- ── Lifecycle ───────────────────────────────────────────────────────────────
+
+function VitalsReadout_HUD:close()
+    _savePosition(self)
+    self:setVisible(false)
+    self:removeFromUIManager()
+    VitalsReadout_HUD.instance = nil
+end
+
+--- Show the panel if hidden, hide it if shown.
+function VitalsReadout_HUD.toggle()
+    if VitalsReadout_HUD.instance then
+        VitalsReadout_HUD.instance:close()
+        return false
+    end
+    VitalsReadout_HUD.open()
+    return true
+end
+
+function VitalsReadout_HUD.open()
+    if VitalsReadout_HUD.instance then return VitalsReadout_HUD.instance end
+    local panel = VitalsReadout_HUD:new(60, 120)
+    panel:initialise()
+    panel:addToUIManager()
+    _loadPosition(panel)
+    -- A position saved on a bigger monitor, or before the player enabled three
+    -- more sections, can be entirely off this screen.
+    panel:clampToScreen()
+    panel:applyLock(C.LOCKED)
+    VitalsReadout_HUD.instance = panel
+    return panel
+end
+
+function VitalsReadout_HUD.isOpen()
+    return VitalsReadout_HUD.instance ~= nil
+end
+
+--- Push a changed lock setting into a live panel.  Called by Options on save.
+function VitalsReadout_HUD.refreshLock()
+    if VitalsReadout_HUD.instance then
+        VitalsReadout_HUD.instance:applyLock(C.LOCKED)
+    end
+end

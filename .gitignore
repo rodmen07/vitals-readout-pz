@@ -1,0 +1,12 @@
+# Editor / OS
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+
+# Agent scratch
+.claude/
+.agent-worktrees/
+
+# Nothing here is generated: the mod IS its Lua sources, and 42/ is the payload
+# that ships. If a build step ever appears, its output belongs on this list.

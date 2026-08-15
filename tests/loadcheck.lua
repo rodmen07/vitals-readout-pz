@@ -1,0 +1,262 @@
+-- tests/loadcheck.lua — run with:  lua tests/loadcheck.lua   (from repo root)
+--
+-- NOT a unit test, and deliberately kept separate from run.lua.
+--
+-- run.lua exercises the pure layers with no mock at all. This file does the
+-- opposite job: it loads ALL SEVEN modules, including the engine-facing ones,
+-- against a minimal stub of the game, and then drives one real snapshot through
+-- VitalsReadout_Data into VitalsReadout_Format.
+--
+-- Two failure classes justify the stubs:
+--
+--  1. A load-time error. PZ loads a mod's client Lua alphabetically, and a file
+--     that throws while loading takes every alphabetically-later file with it,
+--     silently. A typo in Options (6th of 7) would leave Rates unloaded and the
+--     symptom would be "rates never appear", pointing at the wrong file. Only
+--     actually loading all seven catches that, and luacheck cannot: it parses,
+--     it does not execute, so `UIFont.Small` at file scope is invisible to it.
+--
+--  2. A wrong accessor name in Data. Data dispatches on def.stat / def.get /
+--     def.body, and every one of those calls is inside a pcall — which is
+--     correct for robustness and terrible for feedback, because a misspelled
+--     getter degrades to "that row is missing" rather than to an error. Driving
+--     a real snapshot and asserting the expected ids are PRESENT converts that
+--     silent degradation into a failure.
+
+local ok = true
+local function check(cond, msg)
+    if cond then
+        print("  ok   " .. msg)
+    else
+        ok = false
+        print("  FAIL " .. msg)
+    end
+end
+
+-- ── Minimal engine stub ─────────────────────────────────────────────────────
+-- Only what the seven files touch. Anything absent is left absent on purpose:
+-- the modules are written to tolerate a missing global, and this is where that
+-- claim gets tested.
+
+require = function() end          -- luacheck: ignore 121
+UIFont = { Small = "Small" }
+
+ISPanel = {}
+function ISPanel:derive(name)
+    local o = {}
+    o.__index = o
+    o.Type = name
+    setmetatable(o, { __index = self })
+    return o
+end
+function ISPanel:new(x, y, w, h)
+    return { x = x, y = y, width = w, height = h }
+end
+function ISPanel.createChildren() end
+function ISPanel.render() end
+
+-- Events / PZAPI / Keyboard are left NIL: this is the "mod loaded before the
+-- engine finished bringing its Lua up" case, and every file must survive it.
+
+local function statMember(lo, hi)
+    return {
+        getId = function() return "stub" end,
+        getMinimumValue = function() return lo end,
+        getMaximumValue = function() return hi end,
+    }
+end
+
+CharacterStat = {
+    HUNGER = statMember(0, 1), THIRST = statMember(0, 1),
+    FATIGUE = statMember(0, 1), ENDURANCE = statMember(0, 1),
+    FITNESS = statMember(-1, 1), INTOXICATION = statMember(0, 1),
+    ANGER = statMember(0, 1), PAIN = statMember(0, 100),
+    PANIC = statMember(0, 100), MORALE = statMember(0, 1),
+    STRESS = statMember(0, 1), NICOTINE_WITHDRAWAL = statMember(0, 1),
+    BOREDOM = statMember(0, 100), IDLENESS = statMember(0, 1),
+    UNHAPPINESS = statMember(0, 100), SANITY = statMember(0, 1),
+    DISCOMFORT = statMember(0, 100), WETNESS = statMember(0, 100),
+    TEMPERATURE = statMember(-10, 10), SICKNESS = statMember(0, 1),
+    ZOMBIE_INFECTION = statMember(0, 100), ZOMBIE_FEVER = statMember(0, 100),
+    FOOD_SICKNESS = statMember(0, 100), POISON = statMember(0, 100),
+}
+
+local statValues = {
+    [CharacterStat.HUNGER] = 0.62, [CharacterStat.THIRST] = 0.28,
+    [CharacterStat.FATIGUE] = 0.45, [CharacterStat.ENDURANCE] = 0.88,
+    [CharacterStat.PAIN] = 12, [CharacterStat.PANIC] = 0,
+    [CharacterStat.WETNESS] = 23, [CharacterStat.TEMPERATURE] = 0.2,
+}
+
+local parts = {
+    {
+        _fields = { getBleedingTime = 42, getBandageLife = 71 },
+        getHealth = function() return 78 end,
+        getType = function() return "RightForeArm" end,
+    },
+    {
+        _fields = {},
+        getHealth = function() return 100 end,
+        getType = function() return "Head" end,
+    },
+}
+for _, p in ipairs(parts) do
+    for _, f in ipairs({ "getBleedingTime", "getScratchTime", "getCutTime",
+        "getDeepWoundTime", "getBiteTime", "getBurnTime", "getFractureTime",
+        "getStiffness", "getBandageLife", "getWoundInfectionLevel" }) do
+        local v = p._fields[f] or 0
+        p[f] = function() return v end
+    end
+end
+
+BodyPartType = {
+    MAX = "MAX",
+    ToIndex = function() return #parts end,
+    getDisplayName = function(t)
+        return t == "RightForeArm" and "Right Forearm" or tostring(t)
+    end,
+}
+
+local player = {
+    getStats = function()
+        return { get = function(_, member) return statValues[member] end }
+    end,
+    getNutrition = function()
+        return {
+            getCalories = function() return 1842 end,
+            getCarbohydrates = function() return 220 end,
+            getLipids = function() return 95 end,
+            getProteins = function() return 140 end,
+            getWeight = function() return 82.4 end,
+        }
+    end,
+    getBodyDamage = function()
+        return {
+            getOverallBodyHealth = function() return 94.2 end,
+            getBodyParts = function()
+                return { get = function(_, i) return parts[i + 1] end }
+            end,
+        }
+    end,
+}
+
+getPlayer = function() return player end            -- luacheck: ignore 111
+getSpecificPlayer = function() return player end    -- luacheck: ignore 111
+getGameTime = function()                            -- luacheck: ignore 111
+    return { getWorldAgeHours = function() return 8760.5 end }
+end
+getTextManager = function()                         -- luacheck: ignore 111
+    return { getFontHeight = function() return 14 end }
+end
+
+-- ── Load every module, in the order PZ would ────────────────────────────────
+
+local here = arg and arg[0] and arg[0]:match("^(.*)[/\\][^/\\]*$") or "tests"
+local client = here .. "/../42/media/lua/client/"
+
+local MODULES = {
+    "VitalsReadout_Constants", "VitalsReadout_Data", "VitalsReadout_Format",
+    "VitalsReadout_HUD", "VitalsReadout_Main", "VitalsReadout_Options",
+    "VitalsReadout_Rates",
+}
+
+print("Loading modules (alphabetical, as PZ does):")
+for _, name in ipairs(MODULES) do
+    local loaded, err = pcall(dofile, client .. name .. ".lua")
+    check(loaded, name .. (loaded and "" or "  -> " .. tostring(err)))
+end
+for _, name in ipairs(MODULES) do
+    check(_G[name] ~= nil, name .. " defined its global")
+end
+
+-- ── Drive a real snapshot through the real Data code ────────────────────────
+
+print("\nSnapshot through VitalsReadout_Data:")
+local snap = VitalsReadout_Data.snapshot(player)
+
+check(type(snap) == "table", "snapshot is a table")
+check(snap.hours == 8760.5, "captured the world-age clock")
+
+-- Every def whose source the stub provides must appear. A misspelled getter in
+-- Data.readValue would drop the id silently; this is what makes it loud.
+for _, id in ipairs({ "hunger", "thirst", "fatigue", "endurance", "pain",
+    "wetness", "temp", "calories", "carbs", "lipids", "proteins", "weight",
+    "health" }) do
+    check(snap.values[id] ~= nil, "read '" .. id .. "'")
+end
+
+check(snap.values.calories == 1842, "nutrition getter dispatch")
+check(snap.values.health == 94.2, "body-damage getter dispatch")
+check(snap.ranges.hunger and snap.ranges.hunger[2] == 1,
+    "hunger range came from the enum")
+check(snap.ranges.pain and snap.ranges.pain[2] == 100,
+    "pain range came from the enum, not assumed 0..1")
+check(snap.ranges.calories and snap.ranges.calories[1] == -2200,
+    "nutrition range came from the def literal")
+
+check(#snap.injuries == 1, "only the wounded part is reported")
+check(snap.injuries[1] and snap.injuries[1].name == "Right Forearm",
+    "wounded part resolved its display name")
+
+-- ── And through Format, end to end ──────────────────────────────────────────
+
+print("\nModel through VitalsReadout_Format:")
+VitalsReadout_Rates.pushSnapshot(snap)
+local rows = VitalsReadout_Format.buildModel(snap, {
+    groups = VitalsReadout_Constants.GROUP_VISIBLE,
+    hideZeros = true,
+})
+check(#rows > 0, "built " .. #rows .. " rows")
+
+local sawNeeds, sawInjury = false, false
+for _, r in ipairs(rows) do
+    if r.kind == "header" and r.label == "Needs" then sawNeeds = true end
+    if r.kind == "row" and r.label == "Right Forearm" then sawInjury = true end
+end
+check(sawNeeds, "Needs section rendered")
+check(sawInjury, "injury row rendered")
+
+-- ── No bare '%' in any options-page string ──────────────────────────────────
+-- Vanilla's mod options panel runs every label through Translator.getText,
+-- which hands it to Java's String.format. A label containing "(%)" therefore
+-- makes the engine parse "%)" as a format conversion and throw
+-- UnknownFormatConversionException -- caught and logged, never fatal, so the
+-- page still renders and the only symptom is a Java stack trace in console.txt
+-- on every load. That is exactly the kind of bug that ships.
+--
+-- A source scan rather than a value check, because these labels are locals
+-- inside Options.lua and are not reachable from a loaded module. Comment lines
+-- are stripped first: the note explaining this rule necessarily contains the
+-- very pattern it forbids.
+
+print("\nOptions labels:")
+local f = io.open(client .. "VitalsReadout_Options.lua", "r")
+if not f then
+    check(false, "could not read Options source")
+else
+    local src = f:read("*a")
+    f:close()
+    local bad = {}
+    local lineNo = 0
+    for line in (src .. "\n"):gmatch("([^\n]*)\n") do
+        lineNo = lineNo + 1
+        if not line:match("^%s*%-%-") then
+            for str in line:gmatch('"([^"]*)"') do
+                -- A doubled %% is the correct escape and is allowed.
+                if str:gsub("%%%%", ""):find("%%") then
+                    bad[#bad + 1] = lineNo .. ': "' .. str .. '"'
+                end
+            end
+        end
+    end
+    check(#bad == 0, #bad == 0 and "no bare '%' in any label"
+        or ("bare '%' in label(s): " .. table.concat(bad, ", ")))
+end
+
+print("")
+if ok then
+    print("loadcheck passed")
+    os.exit(0)
+end
+print("loadcheck FAILED")
+os.exit(1)

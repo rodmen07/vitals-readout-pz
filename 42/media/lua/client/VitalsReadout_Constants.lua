@@ -1,0 +1,262 @@
+-- VitalsReadout_Constants.lua
+-- Single source of truth for the mod's version, tunables, and — the important
+-- part — the DECLARATIVE TABLE of everything the HUD can display.
+--
+-- Every row the HUD draws comes from a def in GROUPS below.  Nothing else in
+-- this mod hard-codes a stat name, a label, or a range: Data reads the defs to
+-- decide what to sample, Format reads them to decide how to print, and Options
+-- reads them to build one visibility tickbox per group.  Adding a stat is a
+-- one-line change here.
+--
+-- ── Where the API surface came from ────────────────────────────────────────
+-- All of it was read out of the 42.20.2 install rather than remembered, because
+-- B42 replaced the old per-stat getters (getHunger/getThirst/...) with a single
+-- enum-keyed accessor and the old names are gone:
+--
+--   player:getStats():get(CharacterStat.HUNGER)   -- the ONLY stat read
+--   CharacterStat.HUNGER:getId()                  -- engine's own id string
+--   CharacterStat.HUNGER:getMinimumValue()        -- engine's own range...
+--   CharacterStat.HUNGER:getMaximumValue()        -- ...both used for %
+--
+-- verified in client/DebugUIs/DebugMenu/General/ISStatsAndBody.lua, which is
+-- the vanilla debug panel and therefore the authoritative list of stats the
+-- engine exposes.  The 24 CharacterStat members named below are exactly the 24
+-- that file touches; none were invented.
+--
+-- Because the enum reports its OWN min/max, this mod never hard-codes a range
+-- for a CharacterStat.  A build that retunes PAIN from 0..100 to 0..1 changes
+-- the percentages here with no code change.  Only the nutrition ranges are
+-- literals (the Java bean has no range accessors); those came from the same
+-- debug panel's slider bounds.
+
+VitalsReadout_Constants = {}
+local C = VitalsReadout_Constants
+
+C.VERSION = "0.1.0"
+
+-- ── Sampling and rate estimation ────────────────────────────────────────────
+-- Rates are per IN-GAME hour, measured against getGameTime():getWorldAgeHours()
+-- (verified: shared/Foraging/forageSystem.lua:875, ISPlowAction.lua:160).  That
+-- clock is the right one precisely because it is not real time: at 3x speed the
+-- character really does get hungry three times faster per real second, and a
+-- "%/h" figure that changed when the player pressed fast-forward would be
+-- describing the UI, not the character.
+
+-- OnTick fires per rendered frame, so sampling every tick would be ~60 samples
+-- a second to describe a value that moves on the order of once a game minute.
+C.SAMPLE_EVERY_TICKS = 30
+
+-- Longest span of game time kept per stat.  The slope is fitted over whatever
+-- samples fall inside this window, so it tracks a change in conditions (walking
+-- vs resting, rain starting) within about this long rather than averaging the
+-- whole session into a flat line.
+C.RATE_WINDOW_HOURS = 1.0
+
+-- Hard cap on retained samples per stat, so a long session cannot grow the
+-- buffers without bound if SAMPLE_EVERY_TICKS is lowered.
+C.RATE_MAX_SAMPLES = 90
+
+-- A slope must be fitted from at least this many samples spanning at least this
+-- much game time before it is shown.  Two samples a few seconds apart produce a
+-- mathematically valid but meaningless "+4000%/h"; refusing to print it is the
+-- whole point.
+C.RATE_MIN_SAMPLES = 4
+C.RATE_MIN_SPAN_HOURS = 0.02
+
+-- Slopes below this (in display units per game hour) read as "flat" and their
+-- rate/ETA columns are left blank rather than showing jitter as a trend.
+C.RATE_EPSILON = 0.05
+
+-- ETAs beyond this are not worth printing ("full in 340h" is noise).
+C.ETA_MAX_HOURS = 72
+
+-- ── HUD layout ──────────────────────────────────────────────────────────────
+C.PAD          = 8
+C.ROW_H        = 16
+C.HEADER_GAP   = 4
+C.COL_VALUE    = 128   -- right edge of the value column, relative to PAD
+C.COL_RATE     = 196   -- right edge of the rate column
+C.PANEL_W      = 340
+
+-- ── Option defaults ─────────────────────────────────────────────────────────
+-- Every one of these is overwritten at runtime by VitalsReadout_Options from
+-- the in-game settings page; they are the values a player sees before touching
+-- anything, and the values the mod uses if the options page fails to register.
+C.SHOW_ON_START   = 1      -- HUD visible when the game starts
+C.LOCKED          = false  -- locked = not draggable AND clicks pass through
+C.HIDE_ZEROS      = true   -- omit healthy-at-zero rows (pain, poison, fever...)
+C.SHOW_RATES      = true
+C.SHOW_ETA        = true
+C.BG_ALPHA        = 0.55
+C.KEY_TOGGLE      = 0      -- resolved to Keyboard.KEY_F7 by Options at register
+
+-- Per-group visibility.  Keyed by group id; Options generates one tickbox each.
+C.GROUP_VISIBLE = {
+    needs       = true,
+    nutrition   = true,
+    condition   = true,
+    mind        = false,
+    environment = false,
+    injuries    = true,
+}
+
+-- ── Stat definitions ────────────────────────────────────────────────────────
+-- def fields:
+--   id       unique key; also the rate-buffer key
+--   stat     CharacterStat member name (resolved lazily — see Data.resolve)
+--   label    what the HUD prints
+--   fmt      "pct" = percentage of the enum's own min..max range
+--            "num" = raw value, `dec` decimal places
+--   dec      decimals for fmt="num"
+--   goodHigh true when a HIGH value is the healthy one (endurance, morale...)
+--   rate     sample this stat and show its slope
+--   zeroOK   value 0 is the healthy/normal state, so the row may be hidden by
+--            the "hide healthy zeros" option
+--
+-- fmt is "pct" for almost everything on purpose: the engine's ranges differ per
+-- stat (0..1 for hunger, 0..100 for panic, -1..1 for fitness) and a player does
+-- not want to memorise which is which.  Percent-of-range is one scale for all
+-- of them.  TEMPERATURE and FITNESS stay raw because their zero point carries
+-- the meaning (fitness -1..1 is centred on 0) and a percentage would bury it.
+
+C.GROUPS = {
+    {
+        id = "needs", title = "Needs",
+        stats = {
+            { id = "hunger",    stat = "HUNGER",    label = "Hunger",
+              fmt = "pct", rate = true },
+            { id = "thirst",    stat = "THIRST",    label = "Thirst",
+              fmt = "pct", rate = true },
+            { id = "fatigue",   stat = "FATIGUE",   label = "Fatigue",
+              fmt = "pct", rate = true },
+            { id = "endurance", stat = "ENDURANCE", label = "Endurance",
+              fmt = "pct", rate = true, goodHigh = true },
+        },
+    },
+    {
+        id = "nutrition", title = "Nutrition",
+        -- Not CharacterStat: these live on player:getNutrition() as plain
+        -- getters, so each def carries the method name and a literal range.
+        -- Ranges are the vanilla debug panel's slider bounds
+        -- (ISStatsAndBody.lua:93-102).
+        nutrition = true,
+        stats = {
+            { id = "calories", get = "getCalories", label = "Calories",
+              fmt = "num", dec = 0, min = -2200, max = 3700,
+              rate = true, goodHigh = true },
+            { id = "carbs",    get = "getCarbohydrates", label = "Carbs",
+              fmt = "num", dec = 0, min = -500, max = 1000 },
+            { id = "lipids",   get = "getLipids",   label = "Lipids",
+              fmt = "num", dec = 0, min = -500, max = 1000 },
+            { id = "proteins", get = "getProteins", label = "Proteins",
+              fmt = "num", dec = 0, min = -500, max = 1000 },
+            { id = "weight",   get = "getWeight",   label = "Weight",
+              fmt = "num", dec = 1, min = 30, max = 130,
+              rate = true, suffix = " kg" },
+        },
+    },
+    {
+        id = "condition", title = "Condition",
+        stats = {
+            -- Not a CharacterStat: BodyDamage:getOverallBodyHealth(), 0..100
+            -- (ISStatsAndBody.lua:81).
+            { id = "health", body = "getOverallBodyHealth", label = "Body health",
+              fmt = "num", dec = 1, min = 0, max = 100,
+              rate = true, goodHigh = true },
+            { id = "pain",      stat = "PAIN",             label = "Pain",
+              fmt = "pct", zeroOK = true },
+            { id = "sickness",  stat = "SICKNESS",         label = "Sickness",
+              fmt = "pct", zeroOK = true },
+            { id = "foodsick",  stat = "FOOD_SICKNESS",    label = "Food sickness",
+              fmt = "pct", zeroOK = true },
+            { id = "poison",    stat = "POISON",           label = "Poison",
+              fmt = "pct", zeroOK = true },
+            { id = "infection", stat = "ZOMBIE_INFECTION", label = "Zombie infection",
+              fmt = "pct", zeroOK = true, rate = true },
+            { id = "fever",     stat = "ZOMBIE_FEVER",     label = "Zombie fever",
+              fmt = "pct", zeroOK = true },
+        },
+    },
+    {
+        id = "mind", title = "Mind",
+        stats = {
+            { id = "panic",     stat = "PANIC",       label = "Panic",
+              fmt = "pct", zeroOK = true, rate = true },
+            { id = "stress",    stat = "STRESS",      label = "Stress",
+              fmt = "pct", zeroOK = true },
+            { id = "boredom",   stat = "BOREDOM",     label = "Boredom",
+              fmt = "pct", zeroOK = true },
+            { id = "unhappy",   stat = "UNHAPPINESS", label = "Unhappiness",
+              fmt = "pct", zeroOK = true },
+            { id = "anger",     stat = "ANGER",       label = "Anger",
+              fmt = "pct", zeroOK = true },
+            { id = "morale",    stat = "MORALE",      label = "Morale",
+              fmt = "pct", goodHigh = true },
+            { id = "sanity",    stat = "SANITY",      label = "Sanity",
+              fmt = "pct", goodHigh = true },
+            { id = "idleness",  stat = "IDLENESS",    label = "Idleness",
+              fmt = "pct", zeroOK = true },
+        },
+    },
+    {
+        id = "environment", title = "Environment",
+        stats = {
+            { id = "wetness",   stat = "WETNESS",     label = "Wetness",
+              fmt = "pct", zeroOK = true, rate = true },
+            { id = "temp",      stat = "TEMPERATURE", label = "Temperature",
+              fmt = "num", dec = 2, rate = true },
+            { id = "discomfort", stat = "DISCOMFORT", label = "Discomfort",
+              fmt = "pct", zeroOK = true },
+            { id = "drunk",     stat = "INTOXICATION", label = "Intoxication",
+              fmt = "pct", zeroOK = true, rate = true },
+            { id = "nicotine",  stat = "NICOTINE_WITHDRAWAL", label = "Nicotine wd.",
+              fmt = "pct", zeroOK = true },
+            { id = "fitness",   stat = "FITNESS",     label = "Fitness",
+              fmt = "num", dec = 2, goodHigh = true },
+        },
+    },
+}
+
+-- Group ids in declaration order — Options and Format both need this and must
+-- not disagree about it.
+C.GROUP_ORDER = {}
+for i, g in ipairs(C.GROUPS) do C.GROUP_ORDER[i] = g.id end
+
+-- The injuries block is generated per wounded body part rather than declared,
+-- so it gets an id here to slot into the visibility map and the options page
+-- alongside the declared groups.
+C.INJURY_GROUP_ID = "injuries"
+C.INJURY_GROUP_TITLE = "Injuries"
+
+-- Per-body-part fields, in print order.  Every getter below was verified
+-- against client/XpSystem/ISUI/ISHealthPanel.lua, which is vanilla's own wound
+-- UI and calls each of them on a BodyPart:
+--   getHealth (:590), getBleedingTime (:198), getScratchTime (:304),
+--   getCutTime (:652), getDeepWoundTime (:235), getBiteTime (:687),
+--   getBurnTime (:246), getFractureTime (:267), getStiffness (:276),
+--   getBandageLife (:773), getWoundInfectionLevel (:803).
+-- A part is printed only when at least one non-health field is non-zero, so a
+-- healthy character shows an empty Injuries block rather than 17 zero rows.
+C.INJURY_FIELDS = {
+    { get = "getBleedingTime",       label = "bleed" },
+    { get = "getScratchTime",        label = "scratch" },
+    { get = "getCutTime",            label = "cut" },
+    { get = "getDeepWoundTime",      label = "deep" },
+    { get = "getBiteTime",           label = "bite" },
+    { get = "getBurnTime",           label = "burn" },
+    { get = "getFractureTime",       label = "fracture" },
+    { get = "getStiffness",          label = "stiff" },
+    { get = "getBandageLife",        label = "bandage" },
+    { get = "getWoundInfectionLevel", label = "infection" },
+}
+
+-- ── Colours ─────────────────────────────────────────────────────────────────
+-- A row's colour is a gradient over its BADNESS (0 = healthy, 1 = worst), which
+-- Format computes from the value, the range, and goodHigh.  One rule for every
+-- row means the player learns the colour language once.
+C.COLOR_GOOD    = { r = 0.55, g = 0.90, b = 0.55 }
+C.COLOR_WARN    = { r = 0.95, g = 0.85, b = 0.40 }
+C.COLOR_BAD     = { r = 0.95, g = 0.45, b = 0.40 }
+C.COLOR_HEADER  = { r = 0.60, g = 0.80, b = 1.00 }
+C.COLOR_DIM     = { r = 0.70, g = 0.70, b = 0.75 }
+C.COLOR_LABEL   = { r = 0.88, g = 0.88, b = 0.90 }

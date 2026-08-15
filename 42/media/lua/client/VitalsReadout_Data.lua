@@ -1,0 +1,224 @@
+-- VitalsReadout_Data.lua
+-- The ONLY file in this mod that talks to the game engine.
+--
+-- It turns a live player into a plain Lua table of numbers — no Java objects,
+-- no userdata, nothing that needs a running game to inspect.  Everything
+-- downstream (rate fitting, formatting, layout) consumes that table, which is
+-- what lets those layers be unit-tested under plain lua5.1 with no PZ at all.
+--
+-- The engine is treated as hostile throughout: every accessor is wrapped, and a
+-- stat that does not resolve is simply absent from the snapshot rather than a
+-- nil that detonates three layers later.  That is not paranoia about this
+-- build — it is what makes the mod survive the NEXT one.  B42 already deleted
+-- the whole getHunger()/getThirst() family that B41 mods were written against;
+-- a mod that reads 24 stats should degrade to reading 23 when the 24th is
+-- renamed, not fail to load.
+
+VitalsReadout_Data = {}
+local D = VitalsReadout_Data
+local C = VitalsReadout_Constants
+
+-- ── Enum resolution ─────────────────────────────────────────────────────────
+-- CharacterStat members are resolved once and cached.  A miss is cached too
+-- (as `false`), so a stat this build does not have costs one lookup per
+-- session rather than one per frame.
+local _statCache = {}
+
+--- Resolve a CharacterStat member by name.
+--- @param name string|nil  e.g. "HUNGER"
+--- @return userdata|nil    the enum member, or nil if this build lacks it
+function D.resolveStat(name)
+    if type(name) ~= "string" then return nil end
+    local cached = _statCache[name]
+    if cached ~= nil then
+        return cached or nil
+    end
+    local ok, member = pcall(function() return CharacterStat[name] end)
+    if not ok or member == nil then
+        _statCache[name] = false
+        return nil
+    end
+    _statCache[name] = member
+    return member
+end
+
+-- Ranges are asked of the enum once per stat and cached: they are compiled into
+-- the build and cannot change mid-session.
+local _rangeCache = {}
+
+--- The display range for a def.
+---
+--- For a CharacterStat the engine is asked for its own bounds
+--- (getMinimumValue/getMaximumValue, verified in ISStatsAndBody.lua:157-158),
+--- which is why no CharacterStat range is hard-coded anywhere in this mod.  For
+--- nutrition and body-damage defs the literals on the def are used, because
+--- those Java beans expose no range accessors.
+--- @param def table
+--- @return number min, number max
+function D.rangeOf(def)
+    if def.min and def.max then return def.min, def.max end
+    local cached = _rangeCache[def.id]
+    if cached then return cached[1], cached[2] end
+
+    local lo, hi = 0, 1
+    local member = D.resolveStat(def.stat)
+    if member then
+        local ok, a, b = pcall(function()
+            return member:getMinimumValue(), member:getMaximumValue()
+        end)
+        if ok and type(a) == "number" and type(b) == "number" and b > a then
+            lo, hi = a, b
+        end
+    end
+    _rangeCache[def.id] = { lo, hi }
+    return lo, hi
+end
+
+-- ── Single-value reads ──────────────────────────────────────────────────────
+
+--- Read one def's current value off the player.
+---
+--- Three kinds of def are supported and dispatched here rather than by the
+--- caller, so adding a fourth source later touches this function only:
+---   def.stat  -> player:getStats():get(CharacterStat[name])
+---   def.get   -> player:getNutrition()[get](...)
+---   def.body  -> player:getBodyDamage()[body](...)
+--- @return number|nil
+function D.readValue(player, def)
+    if not player or not def then return nil end
+
+    if def.stat then
+        local member = D.resolveStat(def.stat)
+        if not member then return nil end
+        local ok, v = pcall(function() return player:getStats():get(member) end)
+        return (ok and type(v) == "number") and v or nil
+    end
+
+    if def.get then
+        local ok, v = pcall(function()
+            local n = player:getNutrition()
+            return n and n[def.get](n) or nil
+        end)
+        return (ok and type(v) == "number") and v or nil
+    end
+
+    if def.body then
+        local ok, v = pcall(function()
+            local b = player:getBodyDamage()
+            return b and b[def.body](b) or nil
+        end)
+        return (ok and type(v) == "number") and v or nil
+    end
+
+    return nil
+end
+
+-- ── Injuries ────────────────────────────────────────────────────────────────
+
+--- Every wounded body part, as plain tables.
+---
+--- "Wounded" means at least one INJURY_FIELDS getter reports a non-zero value.
+--- Health alone does not qualify: a part at 99/100 from a healed scratch is not
+--- something the player needs a row about, and including it would push the real
+--- wounds off the bottom of the panel.
+--- @return table  array of { name, health, fields = { {label, value}, ... } }
+function D.readInjuries(player)
+    local out = {}
+    if not player then return out end
+
+    local ok, parts = pcall(function()
+        return player:getBodyDamage():getBodyParts()
+    end)
+    if not ok or not parts then return out end
+
+    -- BodyPartType.ToIndex(BodyPartType.MAX) is the vanilla idiom for "how many
+    -- body parts are there" (used the same way in ISHealthPanel and in the
+    -- ClientCommands wound sync).  Iterating parts:size() directly would work
+    -- too, but this matches what the engine's own code does.
+    local okMax, maxIndex = pcall(function()
+        return BodyPartType.ToIndex(BodyPartType.MAX)
+    end)
+    if not okMax or type(maxIndex) ~= "number" then return out end
+
+    for i = 0, maxIndex - 1 do
+        local part = nil
+        pcall(function() part = parts:get(i) end)
+        if part then
+            local fields = {}
+            for _, f in ipairs(C.INJURY_FIELDS) do
+                local okv, v = pcall(function() return part[f.get](part) end)
+                if okv and type(v) == "number" and v > 0 then
+                    fields[#fields + 1] = { label = f.label, value = v }
+                end
+            end
+            if #fields > 0 then
+                local name = "part " .. tostring(i)
+                pcall(function()
+                    name = BodyPartType.getDisplayName(part:getType())
+                end)
+                local health = nil
+                local okh, h = pcall(function() return part:getHealth() end)
+                if okh and type(h) == "number" then health = h end
+                out[#out + 1] = {
+                    name = name, health = health, fields = fields,
+                }
+            end
+        end
+    end
+    return out
+end
+
+-- ── Snapshot ────────────────────────────────────────────────────────────────
+
+--- The whole readable state of the character as one plain table.
+---
+--- Shape (all keys optional except `hours`):
+---   {
+---     hours    = <number>,             -- getWorldAgeHours() at capture
+---     values   = { [defId] = number },
+---     ranges   = { [defId] = {min, max} },
+---     injuries = { {name, health, fields}, ... },
+---   }
+---
+--- Ranges travel INSIDE the snapshot rather than being looked up by the
+--- formatter, which is the seam that keeps Format engine-free: given a
+--- snapshot, every percentage in the HUD can be recomputed with no game
+--- running, which is exactly what the tests do.
+function D.snapshot(player)
+    local snap = { values = {}, ranges = {}, injuries = {} }
+
+    local okT, hours = pcall(function()
+        return getGameTime():getWorldAgeHours()
+    end)
+    snap.hours = (okT and type(hours) == "number") and hours or 0
+
+    if not player then return snap end
+
+    for _, group in ipairs(C.GROUPS) do
+        for _, def in ipairs(group.stats) do
+            local v = D.readValue(player, def)
+            if v ~= nil then
+                snap.values[def.id] = v
+                local lo, hi = D.rangeOf(def)
+                snap.ranges[def.id] = { lo, hi }
+            end
+        end
+    end
+
+    snap.injuries = D.readInjuries(player)
+    return snap
+end
+
+--- The local player, however this build wants to be asked.
+---
+--- getSpecificPlayer(0) is the correct call on a split-screen-capable client
+--- and getPlayer() is the correct one everywhere else; asking for both in order
+--- costs nothing and removes a class of "works in SP, nil in the other mode"
+--- bug that is tedious to reproduce.
+--- @return userdata|nil
+function D.player()
+    local ok, p = pcall(function() return getSpecificPlayer(0) end)
+    if ok and p then return p end
+    local ok2, p2 = pcall(getPlayer)
+    return (ok2 and p2) or nil
+end

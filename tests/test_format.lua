@@ -1,0 +1,297 @@
+-- tests/test_format.lua
+-- Everything the player actually reads: the numbers, the colours, and which
+-- rows exist at all.
+
+return function(H)
+    local describe, it = H.describe, H.it
+    local assertEquals, assertNear = H.assertEquals, H.assertNear
+    local assertNil, assertTrue = H.assertNil, H.assertTrue
+    local F = VitalsReadout_Format
+    local C = VitalsReadout_Constants
+
+    describe("Format.pct", function()
+        it("maps a value onto its range", function()
+            assertNear(F.pct(0.5, 0, 1), 50)
+            assertNear(F.pct(50, 0, 100), 50)
+        end)
+
+        it("handles a range that is not zero-based", function()
+            -- Fitness runs -1..1, so 0 is the midpoint, not the floor.
+            assertNear(F.pct(0, -1, 1), 50)
+            assertNear(F.pct(-1, -1, 1), 0)
+        end)
+
+        it("clamps values the engine reports outside its own range", function()
+            assertNear(F.pct(1.5, 0, 1), 100)
+            assertNear(F.pct(-0.5, 0, 1), 0)
+        end)
+
+        it("is nil for a degenerate or missing range", function()
+            assertNil(F.pct(0.5, 1, 1))
+            assertNil(F.pct(0.5, nil, nil))
+            assertNil(F.pct(nil, 0, 1))
+        end)
+    end)
+
+    describe("Format.badness", function()
+        it("treats high as bad by default", function()
+            assertNear(F.badness({}, 1, 0, 1), 1)
+            assertNear(F.badness({}, 0, 0, 1), 0)
+        end)
+
+        it("inverts for stats where high is healthy", function()
+            local def = { goodHigh = true }
+            assertNear(F.badness(def, 1, 0, 1), 0)
+            assertNear(F.badness(def, 0, 0, 1), 1)
+        end)
+    end)
+
+    describe("Format.color", function()
+        it("runs good -> warn -> bad across the badness scale", function()
+            local r, g, b = F.color(0)
+            assertNear(r, C.COLOR_GOOD.r); assertNear(g, C.COLOR_GOOD.g)
+            assertNear(b, C.COLOR_GOOD.b)
+
+            r, g, b = F.color(0.5)
+            assertNear(r, C.COLOR_WARN.r); assertNear(g, C.COLOR_WARN.g)
+            assertNear(b, C.COLOR_WARN.b)
+
+            r, g, b = F.color(1)
+            assertNear(r, C.COLOR_BAD.r); assertNear(g, C.COLOR_BAD.g)
+            assertNear(b, C.COLOR_BAD.b)
+        end)
+
+        it("falls back to the neutral label colour for a missing badness",
+            function()
+                local r = F.color(nil)
+                assertNear(r, C.COLOR_LABEL.r)
+            end)
+    end)
+
+    describe("Format.formatValue", function()
+        it("prints percentage stats to one decimal", function()
+            assertEquals(F.formatValue({ fmt = "pct" }, 0.421, 0, 1), "42.1%")
+        end)
+
+        it("prints raw stats with their declared decimals and suffix", function()
+            assertEquals(
+                F.formatValue({ fmt = "num", dec = 1, suffix = " kg" }, 82.4),
+                "82.4 kg")
+            assertEquals(F.formatValue({ fmt = "num", dec = 0 }, 1842), "1842")
+        end)
+
+        it("says so when there is no value", function()
+            assertEquals(F.formatValue({ fmt = "pct" }, nil, 0, 1), "--")
+        end)
+    end)
+
+    describe("Format.formatRate", function()
+        it("reports percentage stats as points of range per game hour",
+            function()
+                -- 0.062/h on a 0..1 stat is 6.2 points of the bar per hour.
+                assertEquals(F.formatRate({ fmt = "pct" }, 0.062, 0, 1),
+                    "+6.2%/h")
+            end)
+
+        it("reports raw stats in their own units", function()
+            assertEquals(F.formatRate({ fmt = "num", dec = 0 }, -74), "-74/h")
+        end)
+
+        it("stays silent rather than printing a flat trend", function()
+            assertNil(F.formatRate({ fmt = "pct" }, 0.0001, 0, 1))
+            -- Would round to "+0/h", which claims a measurement it does not have.
+            assertNil(F.formatRate({ fmt = "num", dec = 0 }, 0.2))
+            assertNil(F.formatRate({ fmt = "pct" }, nil, 0, 1))
+        end)
+    end)
+
+    describe("Format.formatEta", function()
+        it("names the bound it is heading for", function()
+            assertEquals(F.formatEta(9.3, 1, 0), "max in 9.3h")
+            assertEquals(F.formatEta(2.0, 0, 0), "min in 2.0h")
+        end)
+
+        it("switches to minutes under an hour", function()
+            assertEquals(F.formatEta(0.5, 1, 0), "max in 30m")
+        end)
+
+        it("is nil without an ETA", function()
+            assertNil(F.formatEta(nil, 1, 0))
+        end)
+    end)
+
+    describe("Format.buildModel", function()
+        local function snap(values, ranges, injuries)
+            return {
+                hours = 0,
+                values = values or {},
+                ranges = ranges or {},
+                injuries = injuries or {},
+            }
+        end
+
+        local ONLY_NEEDS = {
+            needs = true, nutrition = false, condition = false,
+            mind = false, environment = false, injuries = false,
+        }
+
+        it("emits a header and a row for a visible stat", function()
+            local rows = F.buildModel(
+                snap({ hunger = 0.5 }, { hunger = { 0, 1 } }),
+                { groups = ONLY_NEEDS, rateFn = function() return nil end })
+            assertEquals(#rows, 2)
+            assertEquals(rows[1].kind, "header")
+            assertEquals(rows[1].label, "Needs")
+            assertEquals(rows[2].kind, "row")
+            assertEquals(rows[2].label, "Hunger")
+            assertEquals(rows[2].value, "50.0%")
+        end)
+
+        it("omits stats the snapshot has no value for", function()
+            -- Only hunger is present; the other three Needs defs must not
+            -- produce placeholder rows.
+            local rows = F.buildModel(
+                snap({ hunger = 0.5 }, { hunger = { 0, 1 } }),
+                { groups = ONLY_NEEDS, rateFn = function() return nil end })
+            assertEquals(#rows, 2)
+        end)
+
+        it("attaches rate and ETA columns for rate-tracked stats", function()
+            local rows = F.buildModel(
+                snap({ hunger = 0.5 }, { hunger = { 0, 1 } }),
+                { groups = ONLY_NEEDS, rateFn = function() return 0.062 end })
+            assertEquals(rows[2].rate, "+6.2%/h")
+            assertEquals(rows[2].eta, "max in 8.1h")
+        end)
+
+        it("drops the rate column when rates are switched off", function()
+            local rows = F.buildModel(
+                snap({ hunger = 0.5 }, { hunger = { 0, 1 } }),
+                { groups = ONLY_NEEDS, showRates = false, showEta = false,
+                  rateFn = function() return 0.062 end })
+            assertNil(rows[2].rate)
+            assertNil(rows[2].eta)
+        end)
+
+        it("colours a healthy-high stat by how LOW it is", function()
+            -- Endurance at 100% is healthy, so it must be green, not red.
+            local rows = F.buildModel(
+                snap({ endurance = 1.0 }, { endurance = { 0, 1 } }),
+                { groups = ONLY_NEEDS, rateFn = function() return nil end })
+            assertNear(rows[2].r, C.COLOR_GOOD.r)
+            assertNear(rows[2].g, C.COLOR_GOOD.g)
+        end)
+
+        it("hides healthy zeros when asked", function()
+            local groups = {
+                needs = false, nutrition = false, condition = true,
+                mind = false, environment = false, injuries = false,
+            }
+            local s = snap({ pain = 0 }, { pain = { 0, 100 } })
+            local shown = F.buildModel(s, { groups = groups, hideZeros = false,
+                rateFn = function() return nil end })
+            assertEquals(#shown, 2)
+            assertEquals(shown[2].label, "Pain")
+
+            local hidden = F.buildModel(s, { groups = groups, hideZeros = true,
+                rateFn = function() return nil end })
+            -- Every row in the only visible group was hidden, so the group's
+            -- header must go too rather than heading an empty block.
+            assertEquals(#hidden, 1)
+            assertEquals(hidden[1].kind, "note")
+        end)
+
+        it("never hides a stat whose zero is worth reading", function()
+            -- Hunger 0% is information the player asked for, not clutter, so
+            -- it survives hideZeros where pain 0 does not.
+            local rows = F.buildModel(
+                snap({ hunger = 0 }, { hunger = { 0, 1 } }),
+                { groups = ONLY_NEEDS, hideZeros = true,
+                  rateFn = function() return nil end })
+            assertEquals(#rows, 2)
+            assertEquals(rows[2].value, "0.0%")
+        end)
+
+        it("renders a wounded body part with its detail line", function()
+            local rows = F.buildModel(
+                snap(nil, nil, { {
+                    name = "Right Forearm", health = 78,
+                    fields = { { label = "bleed", value = 42 },
+                               { label = "bandage", value = 71 } },
+                } }),
+                { groups = { needs = false, nutrition = false,
+                             condition = false, mind = false,
+                             environment = false },
+                  rateFn = function() return nil end })
+            assertEquals(#rows, 3)
+            assertEquals(rows[1].label, C.INJURY_GROUP_TITLE)
+            assertEquals(rows[2].label, "Right Forearm")
+            assertEquals(rows[2].value, "78 hp")
+            assertEquals(rows[3].kind, "sub")
+            assertEquals(rows[3].label, "bleed 42  bandage 71")
+        end)
+
+        it("says so when there is no snapshot at all", function()
+            local rows = F.buildModel(nil, {})
+            assertEquals(#rows, 1)
+            assertEquals(rows[1].kind, "note")
+            assertTrue(rows[1].label:find("No character data"))
+        end)
+    end)
+
+    describe("Constants", function()
+        it("keeps GROUP_ORDER in step with GROUPS", function()
+            assertEquals(#C.GROUP_ORDER, #C.GROUPS)
+            for i, g in ipairs(C.GROUPS) do
+                assertEquals(C.GROUP_ORDER[i], g.id)
+            end
+        end)
+
+        it("gives every stat def a unique id", function()
+            local seen = {}
+            for _, g in ipairs(C.GROUPS) do
+                for _, def in ipairs(g.stats) do
+                    assertTrue(def.id, "def missing id in group " .. g.id)
+                    assertNil(seen[def.id], "duplicate def id " .. tostring(def.id))
+                    seen[def.id] = true
+                end
+            end
+        end)
+
+        it("gives every stat def exactly one source", function()
+            for _, g in ipairs(C.GROUPS) do
+                for _, def in ipairs(g.stats) do
+                    local n = 0
+                    if def.stat then n = n + 1 end
+                    if def.get then n = n + 1 end
+                    if def.body then n = n + 1 end
+                    assertEquals(n, 1, "def " .. def.id .. " needs one source")
+                end
+            end
+        end)
+
+        it("gives every non-CharacterStat def an explicit range", function()
+            -- CharacterStat defs get their range from the engine at runtime;
+            -- nutrition and body-damage defs have no range accessor to ask, so
+            -- a missing literal here would silently fall back to 0..1 and print
+            -- every calorie count as 100%.
+            for _, g in ipairs(C.GROUPS) do
+                for _, def in ipairs(g.stats) do
+                    if not def.stat then
+                        assertTrue(type(def.min) == "number"
+                            and type(def.max) == "number",
+                            "def " .. def.id .. " needs min and max")
+                    end
+                end
+            end
+        end)
+
+        it("has a visibility default for every group", function()
+            for _, id in ipairs(C.GROUP_ORDER) do
+                assertTrue(C.GROUP_VISIBLE[id] ~= nil,
+                    "no GROUP_VISIBLE entry for " .. id)
+            end
+            assertTrue(C.GROUP_VISIBLE[C.INJURY_GROUP_ID] ~= nil)
+        end)
+    end)
+end
