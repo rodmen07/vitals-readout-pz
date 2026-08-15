@@ -254,5 +254,33 @@ function F.buildModel(snapshot, opts)
     if #rows == 0 then
         rows[#rows + 1] = { kind = "note", label = "Nothing to show — enable a section in Options > Mods." }
     end
+
+    -- Budget the rows to what the panel can actually show, and SAY what did not
+    -- fit.  A fully populated panel is 1172px on a 1080px screen (measured, not
+    -- estimated: 17 body parts at two rows each plus five sections), so without
+    -- this the tail is simply lost -- and a view that silently drops rows reads
+    -- as complete when it is not, which is the failure this whole mod exists
+    -- against.
+    --
+    -- maxRows is passed IN rather than computed here: the screen size is an
+    -- engine question and this layer stays pure.  Rows fall off the END in
+    -- engine order; no severity ranking decides what survives, because any such
+    -- ranking would be exactly the invented judgement this mod has removed
+    -- twice already.
+    if type(opts.maxRows) == "number" and opts.maxRows > 0
+        and #rows > opts.maxRows then
+        local kept = {}
+        -- One slot is spent on the note itself, so the note can never be the
+        -- thing that gets truncated away.
+        for i = 1, opts.maxRows - 1 do kept[i] = rows[i] end
+        local dropped = #rows - #kept
+        kept[#kept + 1] = {
+            kind = "note",
+            label = string.format("+%d more row%s — panel is at the screen edge",
+                dropped, dropped == 1 and "" or "s"),
+        }
+        return kept
+    end
+
     return rows
 end

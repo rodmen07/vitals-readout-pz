@@ -467,6 +467,25 @@ do
     local tall = VitalsReadout_HUD.heightFor(71, 16)
     check(tall > 1080,
         "a fully populated panel (" .. tall .. "px) does exceed a 1080 screen")
+
+    -- ...which is why the row budget exists. The property being pinned is that
+    -- the budget GUARANTEES fit: a panel sized to maxRowsForScreen is never
+    -- taller than the screen, so clampToScreen can always place it and the
+    -- over-tall branch above stays a defence rather than a normal path.
+    local budget = VitalsReadout_HUD.maxRowsForScreen(16)
+    check(type(budget) == "number" and budget > 0,
+        "maxRowsForScreen returns a usable budget (" .. tostring(budget) .. " rows)")
+    if type(budget) == "number" then
+        local fitted = VitalsReadout_HUD.heightFor(budget, 16)
+        check(fitted <= 1080,
+            "a budgeted panel (" .. fitted .. "px) fits the 1080 screen")
+        check(VitalsReadout_HUD.heightFor(budget + 1, 16) > 1080,
+            "the budget is TIGHT -- one more row would not fit, so it is not "
+            .. "quietly wasting half the screen")
+        check(budget < 71,
+            "the 71-row worst case is genuinely truncated (" .. budget
+            .. " of 71 shown, the rest reported as a count)")
+    end
 end
 
 -- ── Version identity: four numbers that must never disagree ─────────────────

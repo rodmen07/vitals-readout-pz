@@ -43,6 +43,27 @@ function VitalsReadout_HUD.heightFor(rowCount, rowH)
     return C.PAD * 2 + rowH * (rowCount + 1) + C.HEADER_GAP
 end
 
+--- How many rows the screen can hold, title included.
+---
+--- Budgeted against the SCREEN HEIGHT rather than against the panel's current
+--- y, deliberately: budgeting from y would be circular (y is set by
+--- clampToScreen, which depends on the height, which depends on the row count).
+--- Sizing to the screen means the panel is never taller than the screen, so
+--- clampToScreen can always fit it wherever the player parked it, and the
+--- over-tall branch becomes unreachable in practice while staying as defence.
+--- @param rowH number
+--- @return number|nil  nil when the screen size cannot be read, meaning no cap
+function VitalsReadout_HUD.maxRowsForScreen(rowH)
+    local ok, sh = pcall(function() return getCore():getScreenHeight() end)
+    if not ok or type(sh) ~= "number" or sh <= 0 then return nil end
+    rowH = rowH or C.ROW_H
+    -- heightFor's arithmetic, solved for rowCount:
+    --   PAD*2 + rowH*(rows+1) + HEADER_GAP <= sh
+    local n = math.floor((sh - C.PAD * 2 - C.HEADER_GAP) / rowH) - 1
+    if n < 1 then return 1 end
+    return n
+end
+
 --- Column geometry for a given panel width.
 ---
 --- Pure arithmetic, split out of render() for the same reason Format is split
@@ -210,6 +231,7 @@ function VitalsReadout_HUD:render()
         hideZeros = C.HIDE_ZEROS,
         showRates = C.SHOW_RATES,
         showEta   = C.SHOW_ETA,
+        maxRows   = VitalsReadout_HUD.maxRowsForScreen(rowH),
     })
 
     local wantH = VitalsReadout_HUD.heightFor(#rows, rowH)

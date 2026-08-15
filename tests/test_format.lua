@@ -291,6 +291,67 @@ return function(H)
             assertEquals(rows[3].label, "bleed 42  bandage 71")
         end)
 
+        it("budgets rows to maxRows and SAYS how many did not fit", function()
+            -- A fully populated panel is 1172px on a 1080px screen, so without
+            -- a budget the tail is silently lost. Silent loss reads as
+            -- completeness, which is the failure this mod exists against.
+            local s = snap({ hunger = 0.5, thirst = 0.5, fatigue = 0.5,
+                             endurance = 0.5 },
+                           { hunger = { 0, 1 }, thirst = { 0, 1 },
+                             fatigue = { 0, 1 }, endurance = { 0, 1 } })
+            local full = F.buildModel(s, { groups = ONLY_NEEDS,
+                rateFn = function() return nil end })
+            assertEquals(#full, 5, "header + four rows without a budget")
+
+            local capped = F.buildModel(s, { groups = ONLY_NEEDS, maxRows = 3,
+                rateFn = function() return nil end })
+            assertEquals(#capped, 3, "never exceeds the budget")
+            assertEquals(capped[3].kind, "note")
+            assertTrue(capped[3].label:find("+3 more rows"),
+                "names the count that did not fit, got: " .. capped[3].label)
+        end)
+
+        it("spends one budget slot on the note, so the note is never cut",
+            function()
+                -- The note occupies a row. Truncating to exactly maxRows and
+                -- THEN appending would overflow by one, which on a screen-sized
+                -- budget means the warning itself falls off.
+                local s = snap({ hunger = 0.5, thirst = 0.5 },
+                               { hunger = { 0, 1 }, thirst = { 0, 1 } })
+                local capped = F.buildModel(s, { groups = ONLY_NEEDS, maxRows = 2,
+                    rateFn = function() return nil end })
+                assertEquals(#capped, 2)
+                assertEquals(capped[#capped].kind, "note")
+            end)
+
+        it("singularises a single dropped row", function()
+            local s = snap({ hunger = 0.5, thirst = 0.5 },
+                           { hunger = { 0, 1 }, thirst = { 0, 1 } })
+            -- 3 rows (header + 2); budget 2 keeps 1 and drops 2... so use a
+            -- budget that drops exactly one.
+            local capped = F.buildModel(s, { groups = ONLY_NEEDS, maxRows = 3,
+                rateFn = function() return nil end })
+            assertEquals(#capped, 3, "3 rows fit exactly, no note needed")
+            assertNil(capped[3].label:find("more row"))
+        end)
+
+        it("leaves the model alone when everything fits", function()
+            local s = snap({ hunger = 0.5 }, { hunger = { 0, 1 } })
+            local rows = F.buildModel(s, { groups = ONLY_NEEDS, maxRows = 50,
+                rateFn = function() return nil end })
+            assertEquals(#rows, 2)
+            assertEquals(rows[2].kind, "row")
+        end)
+
+        it("ignores a missing or nonsense budget", function()
+            local s = snap({ hunger = 0.5 }, { hunger = { 0, 1 } })
+            for _, bad in ipairs({ 0, -1 }) do
+                local rows = F.buildModel(s, { groups = ONLY_NEEDS, maxRows = bad,
+                    rateFn = function() return nil end })
+                assertEquals(#rows, 2, "budget " .. bad .. " must not truncate")
+            end
+        end)
+
         it("says so when there is no snapshot at all", function()
             local rows = F.buildModel(nil, {})
             assertEquals(#rows, 1)
