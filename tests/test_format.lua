@@ -215,6 +215,30 @@ return function(H)
             assertNil(rows[2].eta)
         end)
 
+        it("flags a judgement-free row so the HUD can draw it recessive",
+            function()
+                -- Observed in game: neutral bars drawn in the label colour were
+                -- the BRIGHTEST fills in the panel, louder than the judged rows.
+                -- "No opinion" shouting over "this is bad" inverts the whole
+                -- colour language, and no headless check can see it.
+                local groups = { needs = false, nutrition = true,
+                                 condition = false, mind = false,
+                                 environment = false, injuries = false }
+                local rows = F.buildModel(
+                    snap({ carbs = -69, calories = 1958 },
+                         { carbs = { -500, 1000 }, calories = { -2200, 3700 } }),
+                    { groups = groups, rateFn = function() return nil end })
+                local byLabel = {}
+                for _, r in ipairs(rows) do
+                    if r.kind == "row" then byLabel[r.label] = r end
+                end
+                assertTrue(byLabel["Carbs"].neutral, "Carbs is judgement-free")
+                assertNil(byLabel["Calories"].neutral,
+                    "Calories IS judged, so it must not be flagged neutral")
+                -- The fill is still present: length is a fact either way.
+                assertTrue(byLabel["Carbs"].fill > 0)
+            end)
+
         it("carries a bar fill for every row that has a range", function()
             local rows = F.buildModel(
                 snap({ endurance = 0.765 }, { endurance = { 0, 1 } }),

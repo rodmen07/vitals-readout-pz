@@ -265,8 +265,19 @@ function VitalsReadout_HUD:render()
                     0.30, 0.16, 0.18, 0.22)
                 local fw = math.floor(cols.barW * row.fill)
                 if fw > 0 then
-                    self:drawRect(cols.barX, y + C.BAR_INSET, fw, bh,
-                        0.85, row.r or 1, row.g or 1, row.b or 1)
+                    -- A row with no judgement is drawn RECESSIVE: dimmer
+                    -- colour, lower alpha.  Found by looking at the running
+                    -- game -- the neutral rows were using the label colour,
+                    -- which is chosen for text on a dark background and is
+                    -- therefore the brightest fill in the panel.  "We have no
+                    -- opinion" was shouting louder than "this is bad", and no
+                    -- test can see that.
+                    local a, br, bg, bb = 0.85, row.r or 1, row.g or 1, row.b or 1
+                    if row.neutral then
+                        a, br, bg, bb = C.BAR_NEUTRAL_ALPHA,
+                            C.COLOR_DIM.r, C.COLOR_DIM.g, C.COLOR_DIM.b
+                    end
+                    self:drawRect(cols.barX, y + C.BAR_INSET, fw, bh, a, br, bg, bb)
                 end
             end
 

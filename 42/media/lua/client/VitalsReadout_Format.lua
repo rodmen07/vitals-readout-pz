@@ -185,7 +185,8 @@ function F.buildModel(snapshot, opts)
                     local range = snapshot.ranges[def.id] or {}
                     local lo, hi = range[1], range[2]
                     if not _isHiddenZero(def, value, lo, hi, opts) then
-                        local r, g, b = F.color(F.badness(def, value, lo, hi))
+                        local bad = F.badness(def, value, lo, hi)
+                        local r, g, b = F.color(bad)
                         local row = {
                             kind  = "row",
                             label = def.label,
@@ -197,6 +198,13 @@ function F.buildModel(snapshot, opts)
                             -- empty" for a stat that is nearly full.  Colour
                             -- carries good/bad, length carries how much.
                             fill  = F.fill(value, lo, hi),
+                            -- No opinion available, so the row must LOOK like
+                            -- it has none.  Observed in game: drawing these
+                            -- bars in the label colour made them the brightest
+                            -- thing in the panel -- louder than the judged
+                            -- rows, which is exactly backwards.  The HUD draws
+                            -- a flagged row recessive.
+                            neutral = (bad == nil) or nil,
                             r = r, g = g, b = b,
                         }
                         if def.rate and rateFn then

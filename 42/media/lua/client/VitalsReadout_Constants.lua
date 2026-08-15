@@ -91,6 +91,10 @@ C.ETA_W        = 58    -- left-aligned,  e.g. "19.3h"
 C.BAR_GAP      = 6     -- breathing room between bar and value column
 C.BAR_INSET    = 3     -- vertical inset, so the bar is thinner than the row
 C.BAR_MIN_W    = 24    -- below this the bar is meaningless; draw none
+-- Fill alpha for a row carrying NO judgement.  Well under the 0.85 a judged
+-- row uses, because a neutral row must read as quieter than a judged one --
+-- observed in game drawing louder, which inverted the whole colour language.
+C.BAR_NEUTRAL_ALPHA = 0.38
 
 -- ── Option defaults ─────────────────────────────────────────────────────────
 -- Every one of these is overwritten at runtime by VitalsReadout_Options from
