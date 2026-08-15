@@ -164,15 +164,22 @@ C.GROUPS = {
             { id = "calories", get = "getCalories", label = "Calories",
               fmt = "num", dec = 0, min = -2200, max = 3700,
               rate = true, goodHigh = true },
+            -- The three macros are goodHigh for the same reason calories is:
+            -- they are stores you deplete, and a negative number is a deficit,
+            -- not an achievement.  They were left unmarked at first, which made
+            -- "Carbs -20" draw a calm green bar while the character ran on
+            -- empty -- precisely backwards.
             { id = "carbs",    get = "getCarbohydrates", label = "Carbs",
-              fmt = "num", dec = 0, min = -500, max = 1000 },
+              fmt = "num", dec = 0, min = -500, max = 1000, goodHigh = true },
             { id = "lipids",   get = "getLipids",   label = "Lipids",
-              fmt = "num", dec = 0, min = -500, max = 1000 },
+              fmt = "num", dec = 0, min = -500, max = 1000, goodHigh = true },
             { id = "proteins", get = "getProteins", label = "Proteins",
-              fmt = "num", dec = 0, min = -500, max = 1000 },
+              fmt = "num", dec = 0, min = -500, max = 1000, goodHigh = true },
+            -- Weight is the odd one: bad at BOTH ends.  Starving and obese are
+            -- both problems, and the healthy answer is the middle of the range.
             { id = "weight",   get = "getWeight",   label = "Weight",
               fmt = "num", dec = 1, min = 30, max = 130,
-              rate = true, suffix = " kg" },
+              rate = true, goodMid = true, suffix = " kg" },
         },
     },
     {

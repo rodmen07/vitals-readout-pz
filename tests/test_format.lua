@@ -44,6 +44,25 @@ return function(H)
             assertNear(F.badness(def, 1, 0, 1), 0)
             assertNear(F.badness(def, 0, 0, 1), 1)
         end)
+
+        it("treats a goodMid stat as bad at BOTH ends", function()
+            -- Body weight, 30..130 kg. Starving and obese are both problems;
+            -- the middle is the healthy answer. Before goodMid existed, weight
+            -- was marked neither, so 35 kg coloured green.
+            local def = { goodMid = true }
+            assertNear(F.badness(def, 80, 30, 130), 0, 1e-9, "midpoint is healthy")
+            assertNear(F.badness(def, 30, 30, 130), 1, 1e-9, "starving is bad")
+            assertNear(F.badness(def, 130, 30, 130), 1, 1e-9, "obese is bad")
+            assertNear(F.badness(def, 55, 30, 130), 0.5, 1e-9)
+            assertNear(F.badness(def, 105, 30, 130), 0.5, 1e-9)
+        end)
+
+        it("keeps bar length independent of goodMid", function()
+            -- Length still says "how much", so 35 kg is a nearly-empty bar
+            -- that is also red. Length and colour disagree on purpose.
+            assertNear(F.fill(35, 30, 130), 0.05)
+            assertNear(F.badness({ goodMid = true }, 35, 30, 130), 0.9)
+        end)
     end)
 
     describe("Format.fill", function()
@@ -323,6 +342,36 @@ return function(H)
                             and type(def.max) == "number",
                             "def " .. def.id .. " needs min and max")
                     end
+                end
+            end
+        end)
+
+        it("marks every depletable nutrient as goodHigh", function()
+            -- Calories, carbs, lipids and proteins are all stores you run
+            -- down, so a negative number is a deficit. Leaving any of them
+            -- unmarked makes the bar go green as the character empties out --
+            -- which is what "Carbs -20" drawing calm green actually did.
+            local nutrients = { calories = true, carbs = true,
+                                lipids = true, proteins = true }
+            for _, g in ipairs(C.GROUPS) do
+                for _, def in ipairs(g.stats) do
+                    if nutrients[def.id] then
+                        assertTrue(def.goodHigh,
+                            def.id .. " must be goodHigh (depletable store)")
+                        nutrients[def.id] = false
+                    end
+                end
+            end
+            for id, missing in pairs(nutrients) do
+                assertTrue(not missing, "never found a def for " .. id)
+            end
+        end)
+
+        it("never marks a def both goodHigh and goodMid", function()
+            for _, g in ipairs(C.GROUPS) do
+                for _, def in ipairs(g.stats) do
+                    assertTrue(not (def.goodHigh and def.goodMid),
+                        def.id .. " cannot be both goodHigh and goodMid")
                 end
             end
         end)

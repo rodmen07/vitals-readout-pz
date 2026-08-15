@@ -156,6 +156,26 @@ function VitalsReadout_HUD:clampToScreen()
     if ny ~= y then self:setY(ny) end
 end
 
+-- Dragging has to clamp too, not just growing.
+--
+-- The first version of clampToScreen was only called after a height change,
+-- which covered the panel growing off the bottom but not the player dragging it
+-- there -- and dragging it to a corner is the normal thing to do with a HUD.
+-- ISPanel does the move in onMouseMove/onMouseMoveOutside by writing x/y
+-- directly, so the clamp goes immediately after the super call: the panel
+-- follows the mouse right up to the edge and then stops, instead of being
+-- draggable into a position no code will ever recover it from.
+
+function VitalsReadout_HUD:onMouseMove(dx, dy)
+    ISPanel.onMouseMove(self, dx, dy)
+    if self.moving then self:clampToScreen() end
+end
+
+function VitalsReadout_HUD:onMouseMoveOutside(dx, dy)
+    ISPanel.onMouseMoveOutside(self, dx, dy)
+    if self.moving then self:clampToScreen() end
+end
+
 --- Apply the lock state: draggable and mouse-capturing, or frozen and
 --- click-through.  Called at construction and again whenever the options page
 --- is saved, so toggling it takes effect without reopening the HUD.
@@ -291,9 +311,25 @@ function VitalsReadout_HUD.toggle()
     return true
 end
 
+--- Where a panel with no saved position starts: the bottom-right corner.
+---
+--- Not the top-left it used to use.  Bottom-right is where a status HUD belongs
+--- and where this one gets dragged anyway; the exact y is a rough guess at the
+--- panel's eventual height, and the first height change clamps it flush.
+--- @return number x, number y
+function VitalsReadout_HUD.defaultPosition()
+    local ok, sw, sh = pcall(function()
+        return getCore():getScreenWidth(), getCore():getScreenHeight()
+    end)
+    if not ok or type(sw) ~= "number" or type(sh) ~= "number" then
+        return 60, 120
+    end
+    return math.max(0, sw - C.PANEL_W - 16), math.max(0, sh - 320)
+end
+
 function VitalsReadout_HUD.open()
     if VitalsReadout_HUD.instance then return VitalsReadout_HUD.instance end
-    local panel = VitalsReadout_HUD:new(60, 120)
+    local panel = VitalsReadout_HUD:new(VitalsReadout_HUD.defaultPosition())
     panel:initialise()
     panel:addToUIManager()
     _loadPosition(panel)

@@ -47,6 +47,12 @@ function F.badness(def, value, lo, hi)
     local p = F.pct(value, lo, hi)
     if p == nil then return nil end
     local t = p / 100
+    -- goodMid: bad at BOTH ends, healthy in the middle.  Body weight is the
+    -- case that forced this -- with only goodHigh/goodLow available it was
+    -- marked neither, so obesity coloured correctly and starvation coloured
+    -- GREEN.  A stat whose whole selling point is honest numbers must not
+    -- reassure you while you starve.
+    if def and def.goodMid then return math.abs(t - 0.5) * 2 end
     if def and def.goodHigh then return 1 - t end
     return t
 end
