@@ -169,6 +169,87 @@ for _, name in ipairs(MODULES) do
     check(_G[name] ~= nil, name .. " defined its global")
 end
 
+-- ── Every declared CharacterStat is REAL, checked against the engine ────────
+-- The circularity trap this avoids: the stub above DEFINES CharacterStat, so
+-- asserting a def "resolves" against it proves only that the stub is
+-- self-consistent. A misspelled member would resolve here and return nil in the
+-- game, where Data.readValue's pcall would swallow it and the row would simply
+-- never appear -- silent, and invisible to every other check in this file.
+--
+-- So the authority is the ENGINE's own file: vanilla's debug panel
+-- (client/DebugUIs/DebugMenu/General/ISStatsAndBody.lua) touches every stat the
+-- build exposes, which is why Constants cites it as the source of the 24 names.
+-- Comparing against that catches a typo today and a stat RENAMED by a future
+-- build tomorrow -- exactly the B42 breakage class that deleted the whole
+-- getHunger()/getThirst() family this mod was written after.
+
+print("\nDeclared stats vs the engine:")
+local PZ_LUA = os.getenv("VITALS_PZ_LUA")
+    or "D:/SteamLibrary/steamapps/common/ProjectZomboid/media/lua"
+local statsPanel = PZ_LUA
+    .. "/client/DebugUIs/DebugMenu/General/ISStatsAndBody.lua"
+
+do
+    local src
+    do
+        local fh = io.open(statsPanel, "r")
+        if fh then src = fh:read("*a"); fh:close() end
+    end
+    -- Deliberately a hard failure, not a skip. This is a local-only lane on the
+    -- machine that owns the install; "the authority was unreadable so we passed"
+    -- is the fail-silent shape this file exists against. Set VITALS_PZ_LUA if
+    -- the install moves.
+    check(src ~= nil, "engine debug panel readable at " .. statsPanel)
+
+    if src then
+        local engine = {}
+        local n = 0
+        for name in src:gmatch("CharacterStat%.([A-Z_]+)") do
+            if not engine[name] then engine[name] = true; n = n + 1 end
+        end
+        -- A guard on the guard: if the file's shape changed and nothing matched,
+        -- every membership test below would fail loudly rather than pass
+        -- vacuously -- but say so directly, because "0 names found" and "24
+        -- names found, all matching" must never look alike.
+        check(n > 0, "extracted " .. n .. " CharacterStat names from the engine file")
+
+        local missing = {}
+        local declared = 0
+        for _, g in ipairs(VitalsReadout_Constants.GROUPS) do
+            for _, def in ipairs(g.stats) do
+                if def.stat then
+                    declared = declared + 1
+                    if not engine[def.stat] then
+                        missing[#missing + 1] = def.id .. " -> " .. def.stat
+                    end
+                end
+            end
+        end
+        check(#missing == 0, #missing == 0
+            and ("all " .. declared .. " declared stats exist in the engine")
+            or ("stat names the engine does NOT have: "
+                .. table.concat(missing, ", ")))
+    end
+end
+
+-- Give every declared stat a value, so the snapshot below exercises ALL of
+-- them rather than the eight the fixture happened to name. `mind` and
+-- `environment` are OFF by default, so their 14 rows have never been drawn in a
+-- running game and never reached this file either -- including TEMPERATURE and
+-- FITNESS, the only two `fmt = "num"` CharacterStat defs, whose formatting path
+-- the rendered set never touches.
+for _, g in ipairs(VitalsReadout_Constants.GROUPS) do
+    for _, def in ipairs(g.stats) do
+        if def.stat then
+            local m = CharacterStat[def.stat]
+            if m and statValues[m] == nil then
+                local lo, hi = m.getMinimumValue(), m.getMaximumValue()
+                statValues[m] = lo + (hi - lo) * 0.4
+            end
+        end
+    end
+end
+
 -- ── Drive a real snapshot through the real Data code ────────────────────────
 
 print("\nSnapshot through VitalsReadout_Data:")
@@ -197,6 +278,71 @@ check(snap.ranges.calories and snap.ranges.calories[1] == -2200,
 check(#snap.injuries == 1, "only the wounded part is reported")
 check(snap.injuries[1] and snap.injuries[1].name == "Right Forearm",
     "wounded part resolved its display name")
+
+-- Every declared def now has a value, so a missing id means Data.readValue's
+-- dispatch dropped it -- which its pcall would otherwise hide as a row that
+-- silently never appears.
+do
+    local missing = {}
+    local total = 0
+    for _, g in ipairs(VitalsReadout_Constants.GROUPS) do
+        for _, def in ipairs(g.stats) do
+            total = total + 1
+            if snap.values[def.id] == nil then
+                missing[#missing + 1] = g.id .. "/" .. def.id
+            end
+        end
+    end
+    check(#missing == 0, #missing == 0
+        and ("all " .. total .. " declared defs produced a value")
+        or ("defs that produced NO value: " .. table.concat(missing, ", ")))
+end
+
+-- ── Every declared def formats to something a player could read ─────────────
+-- The 14 rows in `mind` and `environment` are off by default and have never
+-- been drawn in a running game. TEMPERATURE and FITNESS matter most here: they
+-- are the only two `fmt = "num"` CharacterStat defs, so the rendered set never
+-- exercises that formatting branch at all.
+
+print("\nEvery declared row formats:")
+do
+    local rows = VitalsReadout_Format.buildModel(snap, {
+        groups = {},          -- every group visible: nothing is `false`
+        hideZeros = false,
+        rateFn = function() return nil end,
+    })
+    local byLabel = {}
+    for _, r in ipairs(rows) do
+        if r.kind == "row" then byLabel[r.label] = r end
+    end
+
+    local bad = {}
+    local checked = 0
+    for _, g in ipairs(VitalsReadout_Constants.GROUPS) do
+        for _, def in ipairs(g.stats) do
+            checked = checked + 1
+            local row = byLabel[def.label]
+            if not row then
+                bad[#bad + 1] = def.id .. " (no row)"
+            elseif row.value == "--" or row.value == "" then
+                bad[#bad + 1] = def.id .. " (value '" .. tostring(row.value) .. "')"
+            end
+        end
+    end
+    check(#bad == 0, #bad == 0
+        and ("all " .. checked .. " rows formatted a readable value")
+        or ("rows that failed to format: " .. table.concat(bad, ", ")))
+
+    -- The two num-formatted CharacterStat defs, named explicitly because they
+    -- are the branch the default panel never reaches.
+    local temp = byLabel["Temperature"]
+    local fit  = byLabel["Fitness"]
+    check(temp and temp.value:match("^%-?%d+%.%d%d$") ~= nil,
+        "Temperature formats as a 2dp number (" .. tostring(temp and temp.value) .. ")")
+    check(fit and fit.value:match("^%-?%d+%.%d%d$") ~= nil,
+        "Fitness formats as a 2dp number, negative range included ("
+        .. tostring(fit and fit.value) .. ")")
+end
 
 -- ── And through Format, end to end ──────────────────────────────────────────
 
