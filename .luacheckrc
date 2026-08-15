@@ -33,6 +33,7 @@ globals = {
     -- body parts the injury block iterates.
     "CharacterStat",
     "BodyPartType",
+    "MoodleType",
 
     -- UI
     "ISCollapsableWindow",

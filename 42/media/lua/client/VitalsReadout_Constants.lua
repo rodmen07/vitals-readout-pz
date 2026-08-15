@@ -122,6 +122,7 @@ C.GROUP_VISIBLE = {
     mind        = false,
     environment = false,
     injuries    = true,
+    moodles     = true,
 }
 
 -- ── Stat definitions ────────────────────────────────────────────────────────
@@ -232,6 +233,14 @@ C.GROUPS = {
             { id = "health", body = "getOverallBodyHealth", label = "Body health",
               fmt = "num", dec = 1, min = 0, max = 100,
               rate = true, goodHigh = true },
+            -- Carry weight. Two sources and a DYNAMIC range: the load is
+            -- player:getInventory():getCapacityWeight() (ISHotbar.lua:572) and
+            -- the capacity is player:getMaxWeight() (ISInventoryPage.lua:637),
+            -- which varies with traits and Strength, so it cannot be a literal
+            -- like the nutrition bounds. `maxFrom` names the player method that
+            -- supplies `hi`; Data resolves it per snapshot.
+            { id = "carry", inv = "getCapacityWeight", label = "Carry weight",
+              fmt = "ratio", dec = 1, min = 0, maxFrom = "getMaxWeight" },
             { id = "pain",      stat = "PAIN",             label = "Pain",
               fmt = "pct", zeroOK = true },
             { id = "sickness",  stat = "SICKNESS",         label = "Sickness",
@@ -296,6 +305,45 @@ for i, g in ipairs(C.GROUPS) do C.GROUP_ORDER[i] = g.id end
 -- alongside the declared groups.
 C.INJURY_GROUP_ID = "injuries"
 C.INJURY_GROUP_TITLE = "Injuries"
+
+-- ── Moodles ─────────────────────────────────────────────────────────────────
+-- Generated like the injury block rather than declared as stat defs, because
+-- only ACTIVE moodles are shown and the count therefore varies.
+--
+-- Read with getMoodles():getMoodleLevel(MoodleType.X), which returns 0-4 --
+-- verified at client/DebugUIs/DebugMenu/Climate/PlayerClimateDebug.lua:314 and
+-- client/ISUI/ISFitnessUI.lua:215,219. The icons show a moodle is present; the
+-- LEVEL is the number they only imply, which is the whole reason to draw this.
+--
+-- THE LIST IS THE 11 NAMES THE ENGINE'S OWN LUA REFERENCES, AND NO MORE.
+-- Unlike CharacterStat -- where ISStatsAndBody.lua enumerates all 24 in one
+-- place, so the set is knowable -- nothing in the 42.20.2 tree enumerates
+-- MoodleType, and there is no getNumMoodles()/getMoodleType(i) call anywhere to
+-- iterate with. The game certainly has more moodles than these (hungry,
+-- thirsty, bored, wet, bleeding...), but their MoodleType member names are not
+-- verifiable from Lua, and guessing them is the same invention this mod has
+-- removed three times already. A guessed name would resolve to nil and the row
+-- would silently never appear -- a gap the player could not see.
+--
+-- Adding one later is a single line HERE and nothing else, once a real
+-- reference for it turns up in the engine's tree.
+C.MOODLE_GROUP_ID = "moodles"
+C.MOODLE_GROUP_TITLE = "Moodles"
+C.MOODLES = {
+    { type = "HEAVY_LOAD",   label = "Heavy load" },
+    { type = "ENDURANCE",    label = "Endurance" },
+    { type = "TIRED",        label = "Tired" },
+    { type = "PAIN",         label = "Pain" },
+    { type = "PANIC",        label = "Panic" },
+    { type = "STRESS",       label = "Stress" },
+    { type = "UNHAPPY",      label = "Unhappy" },
+    { type = "DRUNK",        label = "Drunk" },
+    { type = "FOOD_EATEN",   label = "Food eaten" },
+    { type = "HYPOTHERMIA",  label = "Hypothermia" },
+    { type = "HYPERTHERMIA", label = "Hyperthermia" },
+}
+-- Moodle levels run 0-4; 0 means the moodle is not showing at all.
+C.MOODLE_MAX_LEVEL = 4
 
 -- Per-body-part fields, in print order.  Every getter below was verified
 -- against client/XpSystem/ISUI/ISHealthPanel.lua, which is vanilla's own wound

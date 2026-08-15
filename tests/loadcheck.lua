@@ -125,9 +125,34 @@ BodyPartType = {
     end,
 }
 
+-- Moodle levels 0-4; only 1+ are reported, so HEAVY_LOAD and PAIN below are the
+-- two the fixture expects to see and TIRED at 0 is the one it expects hidden.
+MoodleType = {}                                     -- luacheck: ignore 111
+for _, m in ipairs({ "HEAVY_LOAD", "ENDURANCE", "TIRED", "PAIN", "PANIC",
+    "STRESS", "UNHAPPY", "DRUNK", "FOOD_EATEN", "HYPOTHERMIA",
+    "HYPERTHERMIA" }) do
+    MoodleType[m] = { id = m }
+end
+local moodleLevels = {
+    [MoodleType.HEAVY_LOAD] = 3,
+    [MoodleType.PAIN] = 1,
+    [MoodleType.TIRED] = 0,
+}
+
 local player = {
     getStats = function()
         return { get = function(_, member) return statValues[member] end }
+    end,
+    -- Carry weight: load off the inventory, capacity off the player. Both are
+    -- real accessors (ISHotbar.lua:572, ISInventoryPage.lua:637).
+    getInventory = function()
+        return { getCapacityWeight = function() return 8.6 end }
+    end,
+    getMaxWeight = function() return 15 end,
+    getMoodles = function()
+        return {
+            getMoodleLevel = function(_, t) return moodleLevels[t] or 0 end,
+        }
     end,
     getNutrition = function()
         return {
@@ -284,6 +309,23 @@ check(snap.ranges.calories and snap.ranges.calories[1] == -2200,
     "nutrition range came from the def literal")
 
 check(#snap.injuries == 1, "only the wounded part is reported")
+
+-- Carry weight, and the dynamic ceiling that makes it different from every
+-- other def: the range's max comes off the PLAYER, not from a literal.
+check(snap.values.carry == 8.6, "carry load read from the inventory")
+check(snap.ranges.carry and snap.ranges.carry[2] == 15,
+    "carry capacity resolved from player:getMaxWeight(), not a literal")
+
+-- Moodles: only levels 1+ are reported, so the level-0 entry must be absent.
+check(#snap.moodles == 2,
+    "only ACTIVE moodles reported (got " .. #snap.moodles .. " of 3 set)")
+do
+    local seen = {}
+    for _, m in ipairs(snap.moodles) do seen[m.label] = m.level end
+    check(seen["Heavy load"] == 3, "Heavy load reported at its exact level")
+    check(seen["Pain"] == 1, "Pain reported at its exact level")
+    check(seen["Tired"] == nil, "a level-0 moodle is not reported at all")
+end
 check(snap.injuries[1] and snap.injuries[1].name == "Right Forearm",
     "wounded part resolved its display name")
 

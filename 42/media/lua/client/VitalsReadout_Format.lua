@@ -99,6 +99,17 @@ end
 --- decimals and suffix.
 function F.formatValue(def, value, lo, hi)
     if type(value) ~= "number" then return "--" end
+    -- "8.6 / 15.0": both halves matter and neither implies the other. Carry
+    -- weight is the case -- the load alone is meaningless without the capacity,
+    -- and the capacity is a property of the character rather than a constant,
+    -- so it cannot live in the label.
+    if def.fmt == "ratio" then
+        local dec = def.dec or 1
+        if type(hi) ~= "number" then
+            return string.format("%." .. dec .. "f", value)
+        end
+        return string.format("%." .. dec .. "f / %." .. dec .. "f", value, hi)
+    end
     if def.fmt == "num" then
         local dec = def.dec or 0
         return string.format("%." .. dec .. "f%s", value, def.suffix or "")
@@ -227,6 +238,28 @@ function F.buildModel(snapshot, opts)
             if #body > 0 then
                 rows[#rows + 1] = { kind = "header", label = group.title }
                 for _, r in ipairs(body) do rows[#rows + 1] = r end
+            end
+        end
+    end
+
+    if groups[C.MOODLE_GROUP_ID] ~= false then
+        local moodles = snapshot.moodles or {}
+        if #moodles > 0 then
+            rows[#rows + 1] = { kind = "header", label = C.MOODLE_GROUP_TITLE }
+            for _, m in ipairs(moodles) do
+                -- Level 1-4, so badness is level/MAX. A moodle showing at all
+                -- is bad news by definition -- there is no moodle for "doing
+                -- well" -- so this needs no goodHigh handling and the scale
+                -- comes from the engine's own 0-4, not from a guess.
+                local t = m.level / C.MOODLE_MAX_LEVEL
+                local r, g, b = F.color(t)
+                rows[#rows + 1] = {
+                    kind  = "row",
+                    label = m.label,
+                    value = string.format("%d / %d", m.level, C.MOODLE_MAX_LEVEL),
+                    fill  = t,
+                    r = r, g = g, b = b,
+                }
             end
         end
     end

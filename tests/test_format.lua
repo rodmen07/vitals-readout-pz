@@ -376,6 +376,44 @@ return function(H)
             end
         end)
 
+        it("renders active moodles with their exact level", function()
+            local s = snap()
+            s.moodles = { { label = "Heavy load", level = 3 },
+                          { label = "Panic", level = 1 } }
+            local rows = F.buildModel(s, {
+                groups = { needs = false, nutrition = false, condition = false,
+                           mind = false, environment = false, injuries = false },
+                rateFn = function() return nil end })
+            assertEquals(#rows, 3)
+            assertEquals(rows[1].label, C.MOODLE_GROUP_TITLE)
+            assertEquals(rows[2].label, "Heavy load")
+            assertEquals(rows[2].value, "3 / 4")
+            assertNear(rows[2].fill, 0.75)
+            assertEquals(rows[3].value, "1 / 4")
+        end)
+
+        it("omits the moodle block entirely when none are active", function()
+            -- Data returns only level 1+, so an empty list means a clean
+            -- character. A header over nothing is worse than silence.
+            local s = snap()
+            s.moodles = {}
+            local rows = F.buildModel(s, {
+                groups = { needs = false, nutrition = false, condition = false,
+                           mind = false, environment = false, injuries = false },
+                rateFn = function() return nil end })
+            assertEquals(rows[1].kind, "note", "nothing to show")
+        end)
+
+        it("formats a ratio as value / capacity", function()
+            -- Carry weight: the load alone is meaningless without the
+            -- capacity, and the capacity moves with the character.
+            assertEquals(
+                F.formatValue({ fmt = "ratio", dec = 1 }, 8.6, 0, 15), "8.6 / 15.0")
+            -- No capacity known: print what is known rather than a fake one.
+            assertEquals(
+                F.formatValue({ fmt = "ratio", dec = 1 }, 8.6, 0, nil), "8.6")
+        end)
+
         it("says so when there is no snapshot at all", function()
             local rows = F.buildModel(nil, {})
             assertEquals(#rows, 1)
@@ -404,28 +442,37 @@ return function(H)
         end)
 
         it("gives every stat def exactly one source", function()
+            -- Every dispatch branch Data.readValue implements must be counted
+            -- here. A source added to Data but not to this list would let a def
+            -- claim two sources, or none, without the guard noticing.
             for _, g in ipairs(C.GROUPS) do
                 for _, def in ipairs(g.stats) do
                     local n = 0
                     if def.stat then n = n + 1 end
                     if def.get then n = n + 1 end
                     if def.body then n = n + 1 end
+                    if def.inv then n = n + 1 end
                     assertEquals(n, 1, "def " .. def.id .. " needs one source")
                 end
             end
         end)
 
-        it("gives every non-CharacterStat def an explicit range", function()
+        it("gives every non-CharacterStat def a resolvable range", function()
             -- CharacterStat defs get their range from the engine at runtime;
-            -- nutrition and body-damage defs have no range accessor to ask, so
-            -- a missing literal here would silently fall back to 0..1 and print
-            -- every calorie count as 100%.
+            -- every other source has no range accessor to ask, so a missing
+            -- bound would silently fall back to 0..1 and print every calorie
+            -- count as 100%. `maxFrom` satisfies the upper bound because Data
+            -- resolves it off the player per snapshot -- carry capacity moves
+            -- with traits and Strength, so a literal would be wrong for most
+            -- characters.
             for _, g in ipairs(C.GROUPS) do
                 for _, def in ipairs(g.stats) do
                     if not def.stat then
-                        assertTrue(type(def.min) == "number"
-                            and type(def.max) == "number",
-                            "def " .. def.id .. " needs min and max")
+                        assertTrue(type(def.min) == "number",
+                            "def " .. def.id .. " needs a min")
+                        assertTrue(type(def.max) == "number"
+                            or type(def.maxFrom) == "string",
+                            "def " .. def.id .. " needs max or maxFrom")
                     end
                 end
             end

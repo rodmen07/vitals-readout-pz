@@ -102,6 +102,14 @@ function D.readValue(player, def)
         return (ok and type(v) == "number") and v or nil
     end
 
+    if def.inv then
+        local ok, v = pcall(function()
+            local inv = player:getInventory()
+            return inv and inv[def.inv](inv) or nil
+        end)
+        return (ok and type(v) == "number") and v or nil
+    end
+
     if def.body then
         local ok, v = pcall(function()
             local b = player:getBodyDamage()
@@ -200,13 +208,58 @@ function D.snapshot(player)
             if v ~= nil then
                 snap.values[def.id] = v
                 local lo, hi = D.rangeOf(def)
+                -- A def whose ceiling is a property of the CHARACTER rather
+                -- than of the build -- carry capacity moves with traits and
+                -- Strength -- names the player method that supplies it. Read
+                -- per snapshot, never cached: the whole point is that it
+                -- changes. A failed read leaves the def's literal in place
+                -- rather than dropping the row.
+                if def.maxFrom then
+                    local okM, m = pcall(function()
+                        return player[def.maxFrom](player)
+                    end)
+                    if okM and type(m) == "number" and m > lo then hi = m end
+                end
                 snap.ranges[def.id] = { lo, hi }
             end
         end
     end
 
     snap.injuries = D.readInjuries(player)
+    snap.moodles = D.readMoodles(player)
     return snap
+end
+
+--- Active moodles and their exact levels.
+---
+--- Only moodles at level 1+ are returned: level 0 means the moodle is not
+--- showing at all, and a list of eleven zeroes is not information. The icons
+--- already tell the player a moodle is present; the LEVEL is the number they
+--- only imply, and is the reason this block exists.
+---
+--- A MoodleType member this build does not have simply yields nothing, exactly
+--- like an absent CharacterStat -- see the note on C.MOODLES for why the list
+--- is limited to names the engine's own Lua references.
+--- @return table  array of { label, level }
+function D.readMoodles(player)
+    local out = {}
+    if not player then return out end
+
+    local moodles = nil
+    local ok = pcall(function() moodles = player:getMoodles() end)
+    if not ok or not moodles then return out end
+
+    for _, m in ipairs(C.MOODLES) do
+        local okL, level = pcall(function()
+            local t = MoodleType[m.type]
+            if t == nil then return nil end
+            return moodles:getMoodleLevel(t)
+        end)
+        if okL and type(level) == "number" and level > 0 then
+            out[#out + 1] = { label = m.label, level = level }
+        end
+    end
+    return out
 end
 
 --- The local player, however this build wants to be asked.
