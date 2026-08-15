@@ -323,6 +323,72 @@ do
         "a fully populated panel (" .. tall .. "px) does exceed a 1080 screen")
 end
 
+-- ── Version identity: four numbers that must never disagree ─────────────────
+-- The panel title renders C.VERSION, and answering "which build is actually
+-- loaded" is the entire reason that title carries a version at all. If
+-- C.VERSION drifts from mod.info's modversion, the HUD confidently reports a
+-- version that is not running -- worse than printing nothing, because it looks
+-- like an answer. This is the one lie the mod can tell that no amount of
+-- looking at the screen would catch: the number is right there and wrong.
+--
+-- There are TWO mod.info files (root for B41-style discovery, 42/ for the
+-- Build 42 payload) and they are copies, so they drift the moment one is
+-- edited alone. pzversion is checked for the same reason and is likewise a
+-- claim about reality -- it already went stale once, sitting at 42.19.0 on a
+-- 42.20.2 install until the owner's screenshot showed the real build.
+--
+-- A source scan rather than a value check: C.VERSION is reachable from the
+-- loaded module, but modversion lives in a plain text file no Lua reads.
+
+print("\nVersion identity:")
+local function read_file(p)
+    local fh = io.open(p, "r")
+    if not fh then return nil end
+    local s = fh:read("*a")
+    fh:close()
+    return s
+end
+
+do
+    local root = here .. "/.."
+    local constants = read_file(client .. "VitalsReadout_Constants.lua")
+    local infoRoot  = read_file(root .. "/mod.info")
+    local info42    = read_file(root .. "/42/mod.info")
+
+    check(constants and infoRoot and info42, "all three version files readable")
+
+    if constants and infoRoot and info42 then
+        local vLua  = constants:match('C%.VERSION%s*=%s*"([^"]+)"')
+        local vRoot = infoRoot:match('modversion=([^\r\n]+)')
+        local v42   = info42:match('modversion=([^\r\n]+)')
+        local pRoot = infoRoot:match('pzversion=([^\r\n]+)')
+        local p42   = info42:match('pzversion=([^\r\n]+)')
+
+        -- Each pattern must MATCH before the comparison means anything: two
+        -- nils compare equal, so an unparseable file would otherwise read as
+        -- agreement. That is the fail-silent shape this whole file exists
+        -- against.
+        check(vLua ~= nil,  "C.VERSION parsed from Constants (" .. tostring(vLua) .. ")")
+        check(vRoot ~= nil, "modversion parsed from mod.info")
+        check(v42 ~= nil,   "modversion parsed from 42/mod.info")
+        check(pRoot ~= nil and p42 ~= nil, "pzversion parsed from both mod.info files")
+
+        check(vLua == vRoot, "C.VERSION matches root mod.info modversion ("
+            .. tostring(vLua) .. " vs " .. tostring(vRoot) .. ")")
+        check(vRoot == v42, "the two mod.info modversions agree ("
+            .. tostring(vRoot) .. " vs " .. tostring(v42) .. ")")
+        check(pRoot == p42, "the two mod.info pzversions agree ("
+            .. tostring(pRoot) .. " vs " .. tostring(p42) .. ")")
+
+        -- VitalsReadout_HUD.formatTitle is what actually reaches the player's
+        -- eye; assert the agreed version survives into that string rather than
+        -- trusting that it does.
+        local title = VitalsReadout_HUD.formatTitle(vLua)
+        check(title:find(vLua, 1, true) ~= nil,
+            "the panel title carries the version (" .. title .. ")")
+    end
+end
+
 -- ── No bare '%' in any options-page string ──────────────────────────────────
 -- Vanilla's mod options panel runs every label through Translator.getText,
 -- which hands it to Java's String.format. A label containing "(%)" therefore
