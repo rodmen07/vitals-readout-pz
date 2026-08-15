@@ -1,0 +1,86 @@
+# Changelog
+
+All notable changes to Vitals Readout are documented here.
+
+> **Nothing has been released yet.** The repository has **no tags and no remote**, and the mod is
+> not on the Steam Workshop — it is deployed locally by `deploy.ps1` and nowhere else. `modversion`
+> is `0.1.0`, but that number has never been distributed to anyone, so there is deliberately no
+> released section below and no `[0.1.0]` heading. Everything to date is Unreleased. When
+> distribution is decided (an open owner question), the first real release cuts the first heading.
+
+## [Unreleased]
+
+### Added
+
+- **The mod.** A read-only Build 42 HUD showing exact values behind the moodles: needs, nutrition,
+  condition, mind, environment, and a line per wounded body part, each with a measured rate of
+  change per in-game hour and an optional time-to-limit. Seven client modules with engine access
+  confined to `Data` and `HUD`; `Constants`, `Rates` and `Format` are pure Lua over plain tables and
+  run under stock lua5.1 with no game mock.
+- **A bar behind every value.** Bar *length* is position-in-range; bar *colour* is how bad that is.
+  They are deliberately separate — endurance at 76% draws three-quarters full **and** green, where
+  colouring by length alone would call a nearly-full stat nearly-empty.
+- **`tests/loadcheck.lua`**, covering the two failure classes the unit tests structurally cannot: a
+  load-time error (PZ loads client Lua alphabetically, and a throwing file silently takes every
+  later file with it) and a misspelled accessor in `Data` (every engine call is `pcall`-wrapped, so
+  a bad getter degrades to a missing row rather than an error).
+- **A guard against `%` in any mod-options label.** Vanilla runs option names through
+  `Translator.getText` → Java `String.format`, so a label reading `(%)` makes the engine parse `%)`
+  as a format conversion and throw `UnknownFormatConversionException` — caught and logged, never
+  fatal, so the page still renders and the only symptom is a stack trace per load.
+- **Clamp-policy assertions**, including the case neither in-game screenshot could produce: a panel
+  taller than the screen pins its top at y=0, keeping the title, rather than scrolling the header
+  off to reveal the tail. `heightFor(71, 16)` = 1172px on a 1080px screen, so the case is reachable
+  arithmetic rather than a hypothesis.
+- **A version-identity guard.** `C.VERSION`, both `mod.info` `modversion` values and both
+  `pzversion` values must agree, and the agreed version is asserted to survive into the string
+  `formatTitle` produces. The panel title exists to answer "which build is loaded"; a drift makes it
+  answer wrongly, which is the one lie this mod can tell that looking at the screen never catches.
+- **An engine cross-check for every declared stat.** The 24 `CharacterStat` names are verified
+  against vanilla's own `ISStatsAndBody.lua` rather than against this project's test stub — the stub
+  *defines* `CharacterStat`, so checking against it would only prove the fixture agrees with itself.
+
+### Changed
+
+- **Column layout is derived from the right edge**, with the bar taking the remainder, so enabling
+  an optional column shrinks the bar instead of pushing the last column off the panel. The previous
+  fixed left-to-right offsets left a dead gap after short labels and had no idea how wide the panel
+  was.
+- **The ETA column is off by default.** It competes with the bar for the same space and
+  "max in 19.3h" on every row is a column nobody acts on. Its options label says that enabling it
+  narrows the bars.
+- **Default position is the bottom-right corner**, where a status HUD belongs and where this one got
+  dragged anyway.
+- **Nutrition macros and body weight carry no colour judgement.** Carbs, lipids, proteins and weight
+  render in the plain label colour with their bar lengths intact. No healthy band for any of them
+  exists in the readable 42.20.2 tree: vanilla shows players no macro number at all, the weight
+  traits' definitions carry only `XPBoosts` and exclusivity with no kg boundary, and a character
+  observed at 100% body health carried Carbs −31 and Lipids −3 — so negative macros are normal and
+  neither sign nor range-position indicates health. Calories keeps its judgement; it is the store
+  starvation keys on.
+
+### Fixed
+
+- **The panel could be dragged off screen.** The clamp fired only on a height change, so growth off
+  the bottom was handled but dragging off the bottom was not — and dragging a HUD into a corner is
+  the normal thing to do.
+- **Depleted macros drew calm green bars.** Briefly fixed by marking them "higher is better", then
+  fixed properly by removing the judgement entirely once the evidence showed there is no band to
+  judge against.
+
+### Removed
+
+- **The `goodMid` badness mode.** It scored badness as distance from the middle of a def's range,
+  which declared 80 kg peak health on the authority of a debug slider's bounds and nothing else. It
+  had exactly one user, and a facility whose only user was an invented threshold is an invitation to
+  invent another. A test pins that a stray `goodMid` key now falls through to the default reading
+  rather than being honoured.
+
+### Known limitation of this file
+
+There is **no automated guard tying a shipped-Lua change to an entry here.** auto_pilot enforces
+that in CI by diffing the branch against its base; this repo is local-only with no CI, and
+`loadcheck` reads the working tree rather than a diff, so it cannot ask "did Lua change without
+CHANGELOG changing". What is guarded is only that this file exists and still has an `[Unreleased]`
+section. Closing that gap needs a git-diff-aware step — worth doing if this repo ever gains a
+remote, and not worth a brittle always-red gate before then.

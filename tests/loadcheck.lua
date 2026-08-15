@@ -535,6 +535,26 @@ do
     end
 end
 
+-- ── The changelog exists and still has somewhere to write ───────────────────
+-- Deliberately a WEAK guard, and labelled as one. auto_pilot enforces
+-- "shipped Lua changed => CHANGELOG changed" in CI by diffing a branch against
+-- its base; this repo is local-only with no CI, and loadcheck reads the working
+-- tree rather than a diff, so it cannot ask that question. Guarding only
+-- existence and the [Unreleased] heading catches deletion and truncation, which
+-- is worth having and is not worth dressing up as more than it is -- a gate
+-- that claimed to enforce entries while checking only existence would be the
+-- same kind of lie this project keeps removing from the panel.
+
+print("\nChangelog:")
+do
+    local changelog = read_file(here .. "/../CHANGELOG.md")
+    check(changelog ~= nil, "CHANGELOG.md exists")
+    if changelog then
+        check(changelog:find("## %[Unreleased%]") ~= nil,
+            "CHANGELOG.md has an [Unreleased] section to write into")
+    end
+end
+
 -- ── No bare '%' in any options-page string ──────────────────────────────────
 -- Vanilla's mod options panel runs every label through Translator.getText,
 -- which hands it to Java's String.format. A label containing "(%)" therefore
