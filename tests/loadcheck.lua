@@ -254,6 +254,75 @@ do
     check(wide.barW > withEta.barW, "extra panel width goes to the bar")
 end
 
+-- ── Clamp policy, including the panel that does not fit ─────────────────────
+-- The panel's height is a function of how many rows there are, and the row
+-- count is not bounded: every wounded body part contributes two rows. Both
+-- in-game observations so far had exactly ONE wounded part, so the interesting
+-- case -- a panel taller than the screen -- has never actually happened, and
+-- the policy for it lived only in a comment.
+--
+-- That case is reachable, not hypothetical: heightFor asserts below that a
+-- fully-populated panel exceeds a 1080-high screen.
+--
+-- The policy being pinned: clamp the bottom/right edges first, then the
+-- top-left corner LAST. On an over-tall panel the first rule alone would push
+-- y negative to bring the bottom on screen, scrolling the title and the first
+-- section off the top. Losing the tail is better than losing the header, so
+-- the corner clamp wins.
+
+print("\nClamp policy:")
+getCore = function()                                -- luacheck: ignore 111
+    return {
+        getScreenWidth  = function() return 1920 end,
+        getScreenHeight = function() return 1080 end,
+    }
+end
+
+local function clamped(x, y, w, h)
+    local p = {
+        _x = x, _y = y, _w = w, _h = h,
+        getX      = function(s) return s._x end,
+        getY      = function(s) return s._y end,
+        getWidth  = function(s) return s._w end,
+        getHeight = function(s) return s._h end,
+        setX      = function(s, v) s._x = v end,
+        setY      = function(s, v) s._y = v end,
+    }
+    p.clampToScreen = VitalsReadout_HUD.clampToScreen
+    p:clampToScreen()
+    return p._x, p._y
+end
+
+do
+    local x, y = clamped(100, 100, 360, 400)
+    check(x == 100 and y == 100, "a panel already on screen is left alone")
+
+    x, y = clamped(1800, 100, 360, 400)
+    check(x == 1920 - 360 and y == 100, "off the right edge is pulled left")
+
+    x, y = clamped(100, 900, 360, 400)
+    check(x == 100 and y == 1080 - 400, "off the bottom edge is pulled up")
+
+    x, y = clamped(-50, -70, 360, 400)
+    check(x == 0 and y == 0, "negative origin is pulled to the corner")
+
+    -- The case two in-game screenshots could never have produced.
+    x, y = clamped(100, 500, 360, 1400)
+    check(y == 0, "a panel TALLER than the screen pins its top at 0, keeping "
+        .. "the title, rather than scrolling the header off to show the tail")
+    check(x == 100, "an over-tall panel's x is untouched")
+
+    x, y = clamped(100, 100, 2200, 400)
+    check(x == 0, "a panel WIDER than the screen pins its left at 0")
+    check(y == 100, "an over-wide panel's y is untouched")
+
+    -- Reachability: the over-tall case is real arithmetic, not a hypothesis.
+    -- 17 body parts x 2 rows + 5 sections + headers is inside normal use.
+    local tall = VitalsReadout_HUD.heightFor(71, 16)
+    check(tall > 1080,
+        "a fully populated panel (" .. tall .. "px) does exceed a 1080 screen")
+end
+
 -- ── No bare '%' in any options-page string ──────────────────────────────────
 -- Vanilla's mod options panel runs every label through Translator.getText,
 -- which hands it to Java's String.format. A label containing "(%)" therefore
