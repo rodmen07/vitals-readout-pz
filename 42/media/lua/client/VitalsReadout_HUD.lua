@@ -11,19 +11,24 @@
 -- these the wrong way round produces a panel that renders but is silently the
 -- wrong colour, which is a genuinely annoying thing to chase.
 --
--- ── Click-through ──────────────────────────────────────────────────────────
--- A HUD that swallows mouse clicks over its own rectangle makes the game worse
--- every time the player tries to click something behind it.  ISPanel:onMouseDown
--- (client/ISUI/ISPanel.lua:49-50) opens with:
---     if not self.moveWithMouse then return self:isWantMouseEvents() end
--- so a panel with moveWithMouse=false that does not want mouse events returns
--- false from onMouseDown and the click falls through to the world.  That is the
--- mechanism behind the "Lock position" option: locked is not merely
--- undraggable, it is genuinely transparent to the mouse.
+-- ── Why this is a window and no longer click-through ───────────────────────
+-- Owner decision 2026-08-15: "make the menu look like the other in-game menus
+-- (like autopilot)".  That look IS ISCollapsableWindow -- the vanilla title
+-- bar, close button and collapse arrow every PZ window carries, and the same
+-- widget AutoPilot_UI is built on.
+--
+-- The cost was named before the choice and accepted: **click-through is gone.**
+-- The old bare ISPanel could return false from onMouseDown and let clicks fall
+-- to the world, so "Lock position" meant genuinely transparent to the mouse. A
+-- window captures its own rectangle by design -- that is what makes its title
+-- bar draggable and its close button clickable -- so Lock now means only
+-- "not draggable", and the panel eats clicks over its area like any other
+-- in-game window. Do not try to reinstate click-through on top of this widget:
+-- the two are the same property with opposite signs.
 
-require "ISUI/ISPanel"
+require "ISUI/ISCollapsableWindow"
 
-VitalsReadout_HUD = ISPanel:derive("VitalsReadout_HUD")
+VitalsReadout_HUD = ISCollapsableWindow:derive("VitalsReadout_HUD")
 VitalsReadout_HUD.instance = nil
 
 local C = VitalsReadout_Constants
@@ -33,14 +38,20 @@ local FONT = UIFont.Small
 
 -- ── Geometry ────────────────────────────────────────────────────────────────
 
---- Panel height for a row count, including the title row and padding.  Pure
---- arithmetic, split out so the height can be asserted without a live panel.
+--- Panel height for a row count. Pure arithmetic, split out so the height can
+--- be asserted without a live panel.
+---
+--- `titleBarH` replaced the old "+1 row for the drawn title": the version now
+--- lives in the WINDOW's title bar, the way every other in-game menu shows it,
+--- so the content area no longer spends a row on it. Defaults to 0 so the pure
+--- tests can reason about content height alone.
 --- @param rowCount number
 --- @param rowH number
+--- @param titleBarH number|nil
 --- @return number
-function VitalsReadout_HUD.heightFor(rowCount, rowH)
+function VitalsReadout_HUD.heightFor(rowCount, rowH, titleBarH)
     rowH = rowH or C.ROW_H
-    return C.PAD * 2 + rowH * (rowCount + 1) + C.HEADER_GAP
+    return (titleBarH or 0) + C.PAD * 2 + rowH * rowCount + C.HEADER_GAP
 end
 
 --- How many rows the screen can hold, title included.
@@ -53,13 +64,14 @@ end
 --- over-tall branch becomes unreachable in practice while staying as defence.
 --- @param rowH number
 --- @return number|nil  nil when the screen size cannot be read, meaning no cap
-function VitalsReadout_HUD.maxRowsForScreen(rowH)
+function VitalsReadout_HUD.maxRowsForScreen(rowH, titleBarH)
     local ok, sh = pcall(function() return getCore():getScreenHeight() end)
     if not ok or type(sh) ~= "number" or sh <= 0 then return nil end
     rowH = rowH or C.ROW_H
     -- heightFor's arithmetic, solved for rowCount:
-    --   PAD*2 + rowH*(rows+1) + HEADER_GAP <= sh
-    local n = math.floor((sh - C.PAD * 2 - C.HEADER_GAP) / rowH) - 1
+    --   titleBarH + PAD*2 + rowH*rows + HEADER_GAP <= sh
+    local n = math.floor(
+        (sh - (titleBarH or 0) - C.PAD * 2 - C.HEADER_GAP) / rowH)
     if n < 1 then return 1 end
     return n
 end
@@ -119,19 +131,23 @@ end
 -- ── Construction ────────────────────────────────────────────────────────────
 
 function VitalsReadout_HUD:new(x, y)
-    local o = ISPanel:new(x, y, C.PANEL_W, 200)
+    local o = ISCollapsableWindow:new(x, y, C.PANEL_W, 200)
     setmetatable(o, self)
     self.__index = self
+    o:setResizable(false)
     o.background = true
     o.backgroundColor = { r = 0, g = 0, b = 0, a = C.BG_ALPHA }
     o.borderColor = { r = 0.4, g = 0.4, b = 0.45, a = 0.8 }
     o.moveWithMouse = not C.LOCKED
     o.rowH = C.ROW_H
+    -- The version lives in the title bar now, the way every other in-game menu
+    -- reports itself, instead of costing a content row.
+    o.title = VitalsReadout_HUD.formatTitle(C.VERSION)
     return o
 end
 
 function VitalsReadout_HUD:createChildren()
-    ISPanel.createChildren(self)
+    ISCollapsableWindow.createChildren(self)
     -- Row height follows the player's font, not a hard-coded pixel count: PZ's
     -- UI scaling option changes the Small font's height, and a fixed 16 would
     -- overlap rows at 1.5x and leave gaps at 0.75x.
@@ -188,39 +204,39 @@ end
 -- draggable into a position no code will ever recover it from.
 
 function VitalsReadout_HUD:onMouseMove(dx, dy)
-    ISPanel.onMouseMove(self, dx, dy)
+    ISCollapsableWindow.onMouseMove(self, dx, dy)
     if self.moving then self:clampToScreen() end
 end
 
 function VitalsReadout_HUD:onMouseMoveOutside(dx, dy)
-    ISPanel.onMouseMoveOutside(self, dx, dy)
+    ISCollapsableWindow.onMouseMoveOutside(self, dx, dy)
     if self.moving then self:clampToScreen() end
 end
 
---- Apply the lock state: draggable and mouse-capturing, or frozen and
---- click-through.  Called at construction and again whenever the options page
---- is saved, so toggling it takes effect without reopening the HUD.
+--- Apply the lock state.
+---
+--- Lock now means ONLY "not draggable". It used to also mean click-through --
+--- a bare ISPanel can decline mouse events and let clicks reach the world --
+--- but a window captures its own rectangle by design, which is precisely what
+--- makes its title bar draggable and its close button clickable. That trade
+--- was named and accepted when the window look was chosen; see the header.
 function VitalsReadout_HUD:applyLock(locked)
     self.moveWithMouse = not locked
-    -- setWantMouseEvents needs the java object, which exists only once the
-    -- element has been instantiated; pcall covers the pre-instantiation call.
-    pcall(function() self:setWantMouseEvents(not locked) end)
 end
 
 -- ── Rendering ───────────────────────────────────────────────────────────────
 
 function VitalsReadout_HUD:render()
-    ISPanel.render(self)
+    ISCollapsableWindow.render(self)
 
     self.backgroundColor.a = C.BG_ALPHA
 
     local rowH = self.rowH or C.ROW_H
+    local titleBarH = self:titleBarHeight()
     local x = C.PAD
-    local y = C.PAD
-
-    self:drawText(VitalsReadout_HUD.formatTitle(C.VERSION), x, y,
-        C.COLOR_HEADER.r, C.COLOR_HEADER.g, C.COLOR_HEADER.b, 1, FONT)
-    y = y + rowH + C.HEADER_GAP
+    -- Content starts below the window's own title bar. The version is drawn
+    -- there by the widget, so no content row is spent on it any more.
+    local y = titleBarH + C.PAD
 
     -- The snapshot is taken by Main on its sampling interval, not here: render
     -- runs per frame and re-reading two dozen Java accessors 60 times a second
@@ -231,10 +247,10 @@ function VitalsReadout_HUD:render()
         hideZeros = C.HIDE_ZEROS,
         showRates = C.SHOW_RATES,
         showEta   = C.SHOW_ETA,
-        maxRows   = VitalsReadout_HUD.maxRowsForScreen(rowH),
+        maxRows   = VitalsReadout_HUD.maxRowsForScreen(rowH, titleBarH),
     })
 
-    local wantH = VitalsReadout_HUD.heightFor(#rows, rowH)
+    local wantH = VitalsReadout_HUD.heightFor(#rows, rowH, titleBarH)
     if math.abs((self:getHeight() or 0) - wantH) > 1 then
         self:setHeight(wantH)
         self:clampToScreen()
@@ -327,6 +343,9 @@ end
 
 -- ── Lifecycle ───────────────────────────────────────────────────────────────
 
+--- Also the target of the window's own close (X) button: ISCollapsableWindow
+--- wires it to `self:close()` (ISCollapsableWindow.lua:55), so the button gets
+--- position-saving for free rather than needing its own handler.
 function VitalsReadout_HUD:close()
     _savePosition(self)
     self:setVisible(false)

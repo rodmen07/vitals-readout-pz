@@ -35,7 +35,7 @@ globals = {
     "BodyPartType",
 
     -- UI
-    "ISPanel",
+    "ISCollapsableWindow",
     "ISUIElement",
     "UIFont",
 

@@ -41,19 +41,27 @@ end
 require = function() end          -- luacheck: ignore 121
 UIFont = { Small = "Small" }
 
-ISPanel = {}
-function ISPanel:derive(name)
+-- The HUD is an ISCollapsableWindow now (owner decision 2026-08-15: match the
+-- other in-game menus), so the stub is one too. titleBarHeight is the member
+-- that matters here: the layout arithmetic subtracts it, and a stub returning
+-- nil would make every height silently wrong rather than loudly broken.
+ISCollapsableWindow = {}
+function ISCollapsableWindow:derive(name)
     local o = {}
     o.__index = o
     o.Type = name
     setmetatable(o, { __index = self })
     return o
 end
-function ISPanel:new(x, y, w, h)
+function ISCollapsableWindow:new(x, y, w, h)
     return { x = x, y = y, width = w, height = h }
 end
-function ISPanel.createChildren() end
-function ISPanel.render() end
+function ISCollapsableWindow.createChildren() end
+function ISCollapsableWindow.render() end
+function ISCollapsableWindow.onMouseMove() end
+function ISCollapsableWindow.onMouseMoveOutside() end
+function ISCollapsableWindow.setResizable() end
+function ISCollapsableWindow.titleBarHeight() return 17 end
 
 -- Events / PZAPI / Keyboard are left NIL: this is the "mod loaded before the
 -- engine finished bringing its Lua up" case, and every file must survive it.
@@ -464,7 +472,14 @@ do
 
     -- Reachability: the over-tall case is real arithmetic, not a hypothesis.
     -- 17 body parts x 2 rows + 5 sections + headers is inside normal use.
-    local tall = VitalsReadout_HUD.heightFor(71, 16)
+    --
+    -- The title bar height is passed EXPLICITLY rather than defaulted away:
+    -- the shipped panel is an ISCollapsableWindow and always has one, so
+    -- asserting the titleBarH=0 case would be pinning a configuration that does
+    -- not exist. 17 is what the stub reports, matching the widget's own
+    -- max(16, titleFontHgt + 1).
+    local TITLE_H = 17
+    local tall = VitalsReadout_HUD.heightFor(71, 16, TITLE_H)
     check(tall > 1080,
         "a fully populated panel (" .. tall .. "px) does exceed a 1080 screen")
 
@@ -472,19 +487,26 @@ do
     -- the budget GUARANTEES fit: a panel sized to maxRowsForScreen is never
     -- taller than the screen, so clampToScreen can always place it and the
     -- over-tall branch above stays a defence rather than a normal path.
-    local budget = VitalsReadout_HUD.maxRowsForScreen(16)
+    local budget = VitalsReadout_HUD.maxRowsForScreen(16, TITLE_H)
     check(type(budget) == "number" and budget > 0,
         "maxRowsForScreen returns a usable budget (" .. tostring(budget) .. " rows)")
     if type(budget) == "number" then
-        local fitted = VitalsReadout_HUD.heightFor(budget, 16)
+        local fitted = VitalsReadout_HUD.heightFor(budget, 16, TITLE_H)
         check(fitted <= 1080,
             "a budgeted panel (" .. fitted .. "px) fits the 1080 screen")
-        check(VitalsReadout_HUD.heightFor(budget + 1, 16) > 1080,
+        check(VitalsReadout_HUD.heightFor(budget + 1, 16, TITLE_H) > 1080,
             "the budget is TIGHT -- one more row would not fit, so it is not "
             .. "quietly wasting half the screen")
         check(budget < 71,
             "the 71-row worst case is genuinely truncated (" .. budget
             .. " of 71 shown, the rest reported as a count)")
+        -- The budget and the height must agree about the title bar. If one
+        -- accounted for it and the other did not, the panel would be a title
+        -- bar taller than the screen it was sized to fit -- and every
+        -- assertion above would still pass.
+        check(VitalsReadout_HUD.heightFor(budget, 16, TITLE_H)
+              - VitalsReadout_HUD.heightFor(budget, 16, 0) == TITLE_H,
+            "the title bar is accounted for in the height, not absorbed")
     end
 end
 
