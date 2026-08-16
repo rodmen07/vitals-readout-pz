@@ -2,13 +2,19 @@
 
 All notable changes to Vitals Readout are documented here.
 
-> **Nothing has been released yet.** The repository has **no tags and no remote**, and the mod is
-> not on the Steam Workshop — it is deployed locally by `deploy.ps1` and nowhere else. `modversion`
-> is `0.1.0`, but that number has never been distributed to anyone, so there is deliberately no
-> released section below and no `[0.1.0]` heading. Everything to date is Unreleased. When
-> distribution is decided (an open owner question), the first real release cuts the first heading.
+> **A "release" here is a git tag, not a distribution.** The repository has no remote and the mod
+> is not on the Steam Workshop — it is deployed locally by `deploy.ps1` and nowhere else, and
+> whether it ever goes further remains an open owner question. A tagged version below means "this
+> exact tree was verified in game and frozen", nothing more. There is deliberately no `[0.1.0]`
+> heading: that number was stamped on the moving dev tree and never frozen at any commit, so the
+> first tag starts at 0.2.0 rather than making `0.1.0` mean two different trees.
 
 ## [Unreleased]
+
+## [0.2.0] — 2026-08-16
+
+Everything below shipped together as the first tagged version, all of it verified in game before
+the tag was cut.
 
 ### Added
 
@@ -76,7 +82,7 @@ All notable changes to Vitals Readout are documented here.
   invent another. A test pins that a stray `goodMid` key now falls through to the default reading
   rather than being honoured.
 
-### Known limitation of this file
+## Known limitation of this file
 
 There is **no automated guard tying a shipped-Lua change to an entry here.** auto_pilot enforces
 that in CI by diffing the branch against its base; this repo is local-only with no CI, and

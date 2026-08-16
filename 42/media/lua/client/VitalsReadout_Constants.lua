@@ -32,7 +32,7 @@
 VitalsReadout_Constants = {}
 local C = VitalsReadout_Constants
 
-C.VERSION = "0.1.0"
+C.VERSION = "0.2.0"
 
 -- ── Sampling and rate estimation ────────────────────────────────────────────
 -- Rates are per IN-GAME hour, measured against getGameTime():getWorldAgeHours()
