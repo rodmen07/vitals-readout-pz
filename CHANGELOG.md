@@ -2,12 +2,13 @@
 
 All notable changes to Vitals Readout are documented here.
 
-> **A "release" here is a git tag, not a distribution.** The repository has no remote and the mod
-> is not on the Steam Workshop — it is deployed locally by `deploy.ps1` and nowhere else, and
-> whether it ever goes further remains an open owner question. A tagged version below means "this
-> exact tree was verified in game and frozen", nothing more. There is deliberately no `[0.1.0]`
-> heading: that number was stamped on the moving dev tree and never frozen at any commit, so the
-> first tag starts at 0.2.0 rather than making `0.1.0` mean two different trees.
+> **A "release" here is a git tag on the public repo, not a Workshop distribution.** The mod
+> lives at https://github.com/rodmen07/vitals-readout-pz (public since 2026-08-16) and is not on
+> the Steam Workshop — it is installed locally by `deploy.ps1`, and whether it goes further than
+> GitHub remains an open owner question. A tagged version below means "this exact tree was
+> verified in game and frozen", nothing more. There is deliberately no `[0.1.0]` heading: that
+> number was stamped on the moving dev tree and never frozen at any commit, so the first tag
+> starts at 0.2.0 rather than making `0.1.0` mean two different trees.
 
 ## [Unreleased]
 
@@ -18,9 +19,6 @@ All notable changes to Vitals Readout are documented here.
   license, matching the sibling project's precedent. Both `mod.info` files gained a `url=`
   line. Distribution beyond GitHub (Workshop, poster art) remains undecided; the repo is the
   backup-and-visibility channel, and `check.ps1` remains the whole gate -- there is no CI yet.
-
-### Added
-
 - **Six new rows, every getter verified against the 42.20.2 tree.** Condition gains the common
   cold (`getBodyDamage():getColdStrength()`, 0–100 per vanilla's own debug slider, high-is-bad per
   the engine's own `setHasACold` coupling), the hidden catching-a-cold accumulator
@@ -124,8 +122,10 @@ the tag was cut.
 ## Known limitation of this file
 
 There is **no automated guard tying a shipped-Lua change to an entry here.** auto_pilot enforces
-that in CI by diffing the branch against its base; this repo is local-only with no CI, and
-`loadcheck` reads the working tree rather than a diff, so it cannot ask "did Lua change without
-CHANGELOG changing". What is guarded is only that this file exists and still has an `[Unreleased]`
-section. Closing that gap needs a git-diff-aware step — worth doing if this repo ever gains a
-remote, and not worth a brittle always-red gate before then.
+that in CI by diffing the branch against its base; this repo has no CI, and `loadcheck` reads the
+working tree rather than a diff, so it cannot ask "did Lua change without CHANGELOG changing".
+What is guarded is only that this file exists and still has an `[Unreleased]` section. The
+original deferral said closing the gap was "worth doing if this repo ever gains a remote" — the
+remote exists as of 2026-08-16, so the condition is met and whether to add CI to the public repo
+is now a recorded open owner decision rather than a hypothetical. Until that decides, the guard
+stays existence-only and says so.

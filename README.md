@@ -120,7 +120,7 @@ failure classes nothing else catches:
 ## Development
 
 ```powershell
-.\check.ps1              # luacheck + 48 unit tests + load check
+.\check.ps1              # luacheck + lua5.1 unit tests + load check
 .\deploy.ps1 -Check      # check, then copy into ~/Zomboid/mods/vitals_readout
 ```
 

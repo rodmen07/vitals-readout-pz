@@ -245,10 +245,11 @@ do
         local fh = io.open(statsPanel, "r")
         if fh then src = fh:read("*a"); fh:close() end
     end
-    -- Deliberately a hard failure, not a skip. This is a local-only lane on the
-    -- machine that owns the install; "the authority was unreadable so we passed"
-    -- is the fail-silent shape this file exists against. Set VITALS_PZ_LUA if
-    -- the install moves.
+    -- Deliberately a hard failure, not a skip. This suite runs on the machine
+    -- that owns the install; "the authority was unreadable so we passed" is the
+    -- fail-silent shape this file exists against. Set VITALS_PZ_LUA if the
+    -- install moves. (Consequence for anyone cloning the public repo without a
+    -- PZ install: this check fails hard rather than skipping. Deliberate.)
     check(src ~= nil, "engine debug panel readable at " .. statsPanel)
 
     if src then
@@ -656,7 +657,7 @@ end
 -- ── The changelog exists and still has somewhere to write ───────────────────
 -- Deliberately a WEAK guard, and labelled as one. auto_pilot enforces
 -- "shipped Lua changed => CHANGELOG changed" in CI by diffing a branch against
--- its base; this repo is local-only with no CI, and loadcheck reads the working
+-- its base; this repo has no CI, and loadcheck reads the working
 -- tree rather than a diff, so it cannot ask that question. Guarding only
 -- existence and the [Unreleased] heading catches deletion and truncation, which
 -- is worth having and is not worth dressing up as more than it is -- a gate
