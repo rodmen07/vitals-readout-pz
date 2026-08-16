@@ -4,6 +4,12 @@
 # build of luacheck reports "Permission denied" when handed a directory path,
 # checks nothing, and still needs its exit code read carefully - a silent
 # zero-files-checked run that looks like a pass is worse than a loud failure.
+#
+# luacheck is also passed its config EXPLICITLY. It resolves .luacheckrc from
+# the CALLER's working directory, not from the files being checked, so running
+# this script from anywhere outside the repo silently dropped the config and
+# reported all ~190 PZ globals as errors — same files, different answer,
+# depending on where the caller happened to be standing.
 
 $ErrorActionPreference = "Stop"
 $root = $PSScriptRoot
@@ -20,7 +26,7 @@ if ($files.Count -eq 0) {
     exit 1
 }
 
-luacheck @files
+luacheck --config (Join-Path $root ".luacheckrc") @files
 if ($LASTEXITCODE -ne 0) { $failed = $true }
 
 Write-Host ""

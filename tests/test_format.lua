@@ -404,6 +404,47 @@ return function(H)
             assertEquals(rows[1].kind, "note", "nothing to show")
         end)
 
+        it("prints a rangeless row with no bar and no judgement", function()
+            -- coldcatch: the tree offers NO scale for it, so the row is the
+            -- exact number and its trend. fill nil means no bar to draw;
+            -- neutral means no colour claim. Both follow from the snapshot
+            -- simply carrying no range for the id.
+            local groups = { needs = false, nutrition = false, condition = true,
+                             mind = false, environment = false, injuries = false }
+            local rows = F.buildModel(
+                snap({ coldcatch = 0.42 }, {}),
+                { groups = groups, hideZeros = false,
+                  rateFn = function() return nil end })
+            local row
+            for _, r in ipairs(rows) do
+                if r.kind == "row" and r.label == "Catching cold" then row = r end
+            end
+            assertTrue(row, "Catching cold row exists")
+            assertEquals(row.value, "0.42")
+            assertNil(row.fill, "no range, no bar")
+            assertTrue(row.neutral, "no range, no colour claim")
+        end)
+
+        it("hides a rangeless zeroOK row when it would print as zero", function()
+            -- No percentage exists to test against, so hideZeros falls back to
+            -- the printed number: hidden while it rounds to zero at the def's
+            -- decimals, shown the moment it does not. 0.004 prints as "0.00"
+            -- at dec=2 and is hidden; 0.42 is information and survives.
+            local groups = { needs = false, nutrition = false, condition = true,
+                             mind = false, environment = false, injuries = false }
+            local hidden = F.buildModel(snap({ coldcatch = 0.004 }, {}),
+                { groups = groups, hideZeros = true,
+                  rateFn = function() return nil end })
+            assertEquals(hidden[1].kind, "note",
+                "the only row rounded to zero, so nothing is shown")
+
+            local shown = F.buildModel(snap({ coldcatch = 0.42 }, {}),
+                { groups = groups, hideZeros = true,
+                  rateFn = function() return nil end })
+            assertEquals(#shown, 2)
+            assertEquals(shown[2].label, "Catching cold")
+        end)
+
         it("formats a ratio as value / capacity", function()
             -- Carry weight: the load alone is meaningless without the
             -- capacity, and the capacity moves with the character.
@@ -452,31 +493,47 @@ return function(H)
                     if def.get then n = n + 1 end
                     if def.body then n = n + 1 end
                     if def.inv then n = n + 1 end
+                    if def.thermo then n = n + 1 end
+                    if def.pget then n = n + 1 end
                     assertEquals(n, 1, "def " .. def.id .. " needs one source")
                 end
             end
         end)
 
-        it("gives every non-CharacterStat def a resolvable range", function()
-            -- CharacterStat defs get their range from the engine at runtime;
-            -- every other source has no range accessor to ask, so a missing
-            -- bound would silently fall back to 0..1 and print every calorie
-            -- count as 100%. `maxFrom` satisfies the upper bound because Data
-            -- resolves it off the player per snapshot -- carry capacity moves
-            -- with traits and Strength, so a literal would be wrong for most
-            -- characters.
-            for _, g in ipairs(C.GROUPS) do
-                for _, def in ipairs(g.stats) do
-                    if not def.stat then
-                        assertTrue(type(def.min) == "number",
-                            "def " .. def.id .. " needs a min")
-                        assertTrue(type(def.max) == "number"
-                            or type(def.maxFrom) == "string",
-                            "def " .. def.id .. " needs max or maxFrom")
+        it("gives every non-CharacterStat def a range or an explicit rangeless",
+            function()
+                -- CharacterStat defs get their range from the engine at
+                -- runtime; every other source has no range accessor to ask, so
+                -- each def either declares literal bounds (`maxFrom` counts:
+                -- Data resolves it off the player per snapshot) or says
+                -- `rangeless = true` out loud. Absence of both is a FORGOTTEN
+                -- bound, which before `rangeless` existed silently fell back
+                -- to 0..1 and would have printed every calorie count as 100%.
+                for _, g in ipairs(C.GROUPS) do
+                    for _, def in ipairs(g.stats) do
+                        if def.stat then
+                            assertTrue(not def.rangeless,
+                                def.id .. ": a CharacterStat has an engine "
+                                .. "range, rangeless is a contradiction")
+                        elseif def.rangeless then
+                            assertNil(def.min, def.id
+                                .. " is rangeless, a min contradicts that")
+                            assertNil(def.max, def.id
+                                .. " is rangeless, a max contradicts that")
+                            assertEquals(def.fmt, "num", def.id
+                                .. ": pct and ratio need bounds, so rangeless "
+                                .. "implies fmt=num")
+                        else
+                            assertTrue(type(def.min) == "number",
+                                "def " .. def.id .. " needs a min or rangeless")
+                            assertTrue(type(def.max) == "number"
+                                or type(def.maxFrom) == "string",
+                                "def " .. def.id
+                                .. " needs max, maxFrom, or rangeless")
+                        end
                     end
                 end
-            end
-        end)
+            end)
 
         it("passes no colour judgement on the three macros", function()
             -- Deliberate, and a conclusion rather than an oversight: vanilla

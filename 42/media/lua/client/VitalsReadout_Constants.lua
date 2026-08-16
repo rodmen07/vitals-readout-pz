@@ -137,6 +137,16 @@ C.GROUP_VISIBLE = {
 --   rate     sample this stat and show its slope
 --   zeroOK   value 0 is the healthy/normal state, so the row may be hidden by
 --            the "hide healthy zeros" option
+--   get/body/inv/thermo/pget
+--            non-CharacterStat sources, dispatched in Data.readValue: a getter
+--            on getNutrition() / getBodyDamage() / getInventory() / the
+--            thermoregulator chain / the player object itself
+--   rangeless
+--            the readable tree gives this value NO bounds, and the def says so
+--            out loud instead of inheriting a fake 0..1: the exact number (and
+--            its measured rate) is printed, no bar is drawn, no colour is
+--            claimed, and "hide healthy zeros" falls back to whether the
+--            printed number rounds to zero
 --
 -- fmt is "pct" for almost everything on purpose: the engine's ranges differ per
 -- stat (0..1 for hunger, 0..100 for panic, -1..1 for fitness) and a player does
@@ -253,6 +263,37 @@ C.GROUPS = {
               fmt = "pct", zeroOK = true, rate = true },
             { id = "fever",     stat = "ZOMBIE_FEVER",     label = "Zombie fever",
               fmt = "pct", zeroOK = true },
+            -- The common cold. Not a CharacterStat: it lives on BodyDamage.
+            -- Getter verified at DebugMenu/Climate/PlayerClimateDebug.lua:133,
+            -- registered on `local body = self.player:getBodyDamage()` (:85)
+            -- and invoked as a real method at :246; the 0..100 range is
+            -- vanilla's own debug slider (ISStatsAndBody.lua:83). High-is-bad
+            -- is also the engine's own reading: the slider path calls
+            -- setHasACold(true) the moment the value is dragged above zero
+            -- (ISStatsAndBody.lua:249-252), and the CDDA challenge inflicts a
+            -- cold as setColdStrength(50) (LastStand/AReallyCDDAy.lua:80).
+            { id = "cold",      body = "getColdStrength", label = "Cold",
+              fmt = "pct", min = 0, max = 100, zeroOK = true, rate = true },
+            -- Progress toward CATCHING that cold -- the accumulator the engine
+            -- grows while the character is wet and freezing, read at
+            -- PlayerClimateDebug.lua:134 (same body object and dynamic invoke
+            -- as above), moved by defines.lua:39-40 CatchAColdIncreaseRate /
+            -- CatchAColdDecreaseRate. `rangeless` because no slider,
+            -- comparison or clamp for it exists anywhere in the readable tree:
+            -- the exact number and its measured trend are facts, a scale would
+            -- be an invention.
+            { id = "coldcatch", body = "getCatchACold", label = "Catching cold",
+              fmt = "num", dec = 2, rangeless = true, zeroOK = true,
+              rate = true },
+            -- Active antibiotics. A getter on the PLAYER itself (pget), not on
+            -- BodyDamage: vanilla's own health panel prints it as "Antibiotic
+            -- level" and gates on > 0 (ISHealthPanel.lua:479-480, where
+            -- self.character is the player, :969). Zero is the normal state,
+            -- so zeroOK keeps the row out of the panel for every character not
+            -- currently medicated; no upper bound exists in the tree.
+            { id = "antibiotic", pget = "getReduceInfectionPower",
+              label = "Antibiotics", fmt = "num", dec = 1,
+              rangeless = true, zeroOK = true },
         },
     },
     {
@@ -283,6 +324,32 @@ C.GROUPS = {
               fmt = "pct", zeroOK = true, rate = true },
             { id = "temp",      stat = "TEMPERATURE", label = "Temperature",
               fmt = "num", dec = 2, rate = true },
+            -- The three rows below read the THERMOREGULATOR, one hop past
+            -- BodyDamage: player:getBodyDamage():getThermoregulator() is the
+            -- chain vanilla's climate debug builds (PlayerClimateDebug.lua:84)
+            -- and invokes getters on (:246). All three are `rangeless` on the
+            -- evidence: no body-temperature threshold -- not even a 36.5 or a
+            -- 37 -- exists anywhere in the readable 42.20.2 Lua tree, so no
+            -- bar and no colour; the judgement a player needs is already
+            -- carried by the HYPOTHERMIA/HYPERTHERMIA moodle levels. The
+            -- suffix is " C" and not a degree sign because nothing has proven
+            -- PZ's Small font renders one.
+            --
+            -- Core body temperature in Celsius (PlayerClimateDebug.lua:100,
+            -- IGUI_PlayerClimate_CoreC). The rate column is the point: "36.4
+            -- falling 0.3/h" is a decision, "36.4" alone is trivia.
+            { id = "coretemp",  thermo = "getCoreCelcius", label = "Core temp",
+              fmt = "num", dec = 1, suffix = " C", rangeless = true,
+              rate = true },
+            -- Air temperature as the body feels it (PlayerClimateDebug.lua:116)
+            -- and the same with wind applied (:117). The gap between the two
+            -- IS wind chill, shown as the engine computes it rather than
+            -- re-derived.
+            { id = "airtemp",   thermo = "getTemperatureAir", label = "Air temp",
+              fmt = "num", dec = 1, suffix = " C", rangeless = true },
+            { id = "feelslike", thermo = "getTemperatureAirAndWind",
+              label = "Feels like", fmt = "num", dec = 1, suffix = " C",
+              rangeless = true },
             { id = "discomfort", stat = "DISCOMFORT", label = "Discomfort",
               fmt = "pct", zeroOK = true },
             { id = "drunk",     stat = "INTOXICATION", label = "Intoxication",
@@ -315,15 +382,21 @@ C.INJURY_GROUP_TITLE = "Injuries"
 -- client/ISUI/ISFitnessUI.lua:215,219. The icons show a moodle is present; the
 -- LEVEL is the number they only imply, which is the whole reason to draw this.
 --
--- THE LIST IS THE 11 NAMES THE ENGINE'S OWN LUA REFERENCES, AND NO MORE.
--- Unlike CharacterStat -- where ISStatsAndBody.lua enumerates all 24 in one
--- place, so the set is knowable -- nothing in the 42.20.2 tree enumerates
--- MoodleType, and there is no getNumMoodles()/getMoodleType(i) call anywhere to
--- iterate with. The game certainly has more moodles than these (hungry,
--- thirsty, bored, wet, bleeding...), but their MoodleType member names are not
--- verifiable from Lua, and guessing them is the same invention this mod has
--- removed three times already. A guessed name would resolve to nil and the row
--- would silently never appear -- a gap the player could not see.
+-- THE LIST IS THE 11 NAMES THE ENGINE'S OWN LUA REFERENCES, AND NO MORE --
+-- AND AS OF 2026-08-16 THAT IS KNOWN TO BE ALL OF THEM. An exhaustive sweep
+-- of the 42.20.2 tree found exactly 28 occurrences of the token MoodleType,
+-- every one a direct MoodleType.<MEMBER> reference, and the distinct member
+-- set is precisely these 11. Unlike CharacterStat -- where ISStatsAndBody.lua
+-- enumerates all 24 in one place -- nothing in the tree enumerates MoodleType,
+-- and there is no getNumMoodles()/getMoodleType(i) call anywhere to iterate
+-- with (the ONLY other method vanilla calls on a Moodles object is the void
+-- Update(), ISRadioInteractions.lua:256). The game certainly has more moodles
+-- than these -- translation keys prove it (Moodles_Windchill_lvl,
+-- Moodles_HasACold_lvl, Moodles_Bleeding_lvl...) -- but translation keys are
+-- CamelCase and B42 members are SCREAMING_SNAKE, so their member spellings are
+-- not verifiable from Lua, and guessing them is the same invention this mod
+-- has removed three times already. A guessed name would resolve to nil and the
+-- row would silently never appear -- a gap the player could not see.
 --
 -- Adding one later is a single line HERE and nothing else, once a real
 -- reference for it turns up in the engine's tree.

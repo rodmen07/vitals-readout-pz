@@ -11,6 +11,37 @@ All notable changes to Vitals Readout are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- **Six new rows, every getter verified against the 42.20.2 tree.** Condition gains the common
+  cold (`getBodyDamage():getColdStrength()`, 0–100 per vanilla's own debug slider, high-is-bad per
+  the engine's own `setHasACold` coupling), the hidden catching-a-cold accumulator
+  (`getCatchACold()`), and active antibiotics (`player:getReduceInfectionPower()`, the value
+  vanilla's health panel prints as "Antibiotic level", hidden at zero). Environment gains core body
+  temperature in Celsius with its measured trend, plus air temperature and the wind-applied
+  "feels like" — the gap between those two is wind chill as the engine computes it. All three read
+  the thermoregulator (`getBodyDamage():getThermoregulator()`), the chain vanilla's climate debug
+  uses.
+- **Rangeless rows.** A def may declare `rangeless = true`: the readable tree offers NO bounds for
+  the value, and the mod says so instead of inheriting the old silent 0..1 fallback — which would
+  have drawn a fake bar in a fake colour. A rangeless row prints the exact number (and its rate),
+  draws no bar, claims no colour, and "hide healthy zeros" falls back to whether the printed number
+  rounds to zero. Guarded both ways: a non-stat def must carry bounds or the flag, and a fake range
+  in the snapshot is asserted absent.
+
+### Confirmed absent (searched for, not found, recorded so nobody searches twice)
+
+- **The moodle list is complete, not partial.** An exhaustive sweep found exactly 28 `MoodleType`
+  references in the whole tree; the distinct member set is precisely the 11 already shown.
+  Translation keys prove more moodle kinds exist (Windchill, HasACold, Bleeding…), but their
+  SCREAMING_SNAKE member spellings appear nowhere in Lua, so adding them would be the guessing this
+  mod exists to replace. There is also no enumeration API — the only non-`getMoodleLevel` method
+  vanilla ever calls on a Moodles object is the void `Update()`.
+- **No body-temperature threshold exists in the readable tree** — not even a 36.5. Core temp is
+  therefore rangeless and neutral; the hypo/hyperthermia moodle levels carry the judgement.
+- **No overall body-wetness getter exists on BodyDamage** (only the per-thermal-node ones), and
+  infection remains boolean-only on that surface.
+
 ## [0.2.0] — 2026-08-16
 
 Everything below shipped together as the first tagged version, all of it verified in game before

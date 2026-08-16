@@ -160,7 +160,12 @@ local function _isHiddenZero(def, value, lo, hi, opts)
     if not opts.hideZeros then return false end
     if not def.zeroOK then return false end
     local p = F.pct(value, lo, hi)
-    return p ~= nil and p < 0.05
+    if p ~= nil then return p < 0.05 end
+    -- A rangeless def has no percentage to test, so "zero" falls back to the
+    -- printed number: hidden exactly when the value would render as 0 at the
+    -- def's own decimals.  Anything the player could actually read survives.
+    if type(value) ~= "number" then return false end
+    return math.abs(value) < (10 ^ -(def.dec or 0)) / 2
 end
 
 --- Build the full row list for a snapshot.

@@ -53,9 +53,18 @@ local _rangeCache = {}
 --- which is why no CharacterStat range is hard-coded anywhere in this mod.  For
 --- nutrition and body-damage defs the literals on the def are used, because
 --- those Java beans expose no range accessors.
+---
+--- A def marked `rangeless` returns NOTHING, on purpose.  Before that flag
+--- existed this function answered 0..1 for any def it could not resolve, which
+--- was fine while every def had a resolvable range and becomes a lie the
+--- moment one does not: a fake 0..1 turns into a fake bar and a fake colour
+--- three layers up.  nil here means the snapshot stores no range, Format draws
+--- no bar and claims no colour, and the row is just the number -- which is all
+--- the engine actually offered.
 --- @param def table
---- @return number min, number max
+--- @return number|nil min, number|nil max
 function D.rangeOf(def)
+    if def.rangeless then return nil end
     if def.min and def.max then return def.min, def.max end
     local cached = _rangeCache[def.id]
     if cached then return cached[1], cached[2] end
@@ -78,11 +87,16 @@ end
 
 --- Read one def's current value off the player.
 ---
---- Three kinds of def are supported and dispatched here rather than by the
---- caller, so adding a fourth source later touches this function only:
----   def.stat  -> player:getStats():get(CharacterStat[name])
----   def.get   -> player:getNutrition()[get](...)
----   def.body  -> player:getBodyDamage()[body](...)
+--- Six kinds of def are supported and dispatched here rather than by the
+--- caller, so adding a seventh source later touches this function only:
+---   def.stat   -> player:getStats():get(CharacterStat[name])
+---   def.get    -> player:getNutrition()[get](...)
+---   def.inv    -> player:getInventory()[inv](...)
+---   def.body   -> player:getBodyDamage()[body](...)
+---   def.thermo -> player:getBodyDamage():getThermoregulator()[thermo](...)
+---                 (the chain vanilla's climate debug builds,
+---                 PlayerClimateDebug.lua:84)
+---   def.pget   -> player[pget](player)  -- a getter on the player itself
 --- @return number|nil
 function D.readValue(player, def)
     if not player or not def then return nil end
@@ -115,6 +129,20 @@ function D.readValue(player, def)
             local b = player:getBodyDamage()
             return b and b[def.body](b) or nil
         end)
+        return (ok and type(v) == "number") and v or nil
+    end
+
+    if def.thermo then
+        local ok, v = pcall(function()
+            local b = player:getBodyDamage()
+            local t = b and b:getThermoregulator() or nil
+            return t and t[def.thermo](t) or nil
+        end)
+        return (ok and type(v) == "number") and v or nil
+    end
+
+    if def.pget then
+        local ok, v = pcall(function() return player[def.pget](player) end)
         return (ok and type(v) == "number") and v or nil
     end
 
@@ -207,20 +235,25 @@ function D.snapshot(player)
             local v = D.readValue(player, def)
             if v ~= nil then
                 snap.values[def.id] = v
+                -- A rangeless def gets NO entry in snap.ranges -- storing the
+                -- old 0..1 fallback here would hand Format a fake bar and a
+                -- fake colour for a value the engine never bounded.
                 local lo, hi = D.rangeOf(def)
-                -- A def whose ceiling is a property of the CHARACTER rather
-                -- than of the build -- carry capacity moves with traits and
-                -- Strength -- names the player method that supplies it. Read
-                -- per snapshot, never cached: the whole point is that it
-                -- changes. A failed read leaves the def's literal in place
-                -- rather than dropping the row.
-                if def.maxFrom then
-                    local okM, m = pcall(function()
-                        return player[def.maxFrom](player)
-                    end)
-                    if okM and type(m) == "number" and m > lo then hi = m end
+                if lo ~= nil then
+                    -- A def whose ceiling is a property of the CHARACTER
+                    -- rather than of the build -- carry capacity moves with
+                    -- traits and Strength -- names the player method that
+                    -- supplies it. Read per snapshot, never cached: the whole
+                    -- point is that it changes. A failed read leaves the def's
+                    -- literal in place rather than dropping the row.
+                    if def.maxFrom then
+                        local okM, m = pcall(function()
+                            return player[def.maxFrom](player)
+                        end)
+                        if okM and type(m) == "number" and m > lo then hi = m end
+                    end
+                    snap.ranges[def.id] = { lo, hi }
                 end
-                snap.ranges[def.id] = { lo, hi }
             end
         end
     end

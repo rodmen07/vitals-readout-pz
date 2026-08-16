@@ -17,9 +17,10 @@ Press **F7** to show or hide. Configure it under **Options > Mods > Vitals Reado
 |---|---|
 | **Needs** | Hunger, thirst, fatigue, endurance |
 | **Nutrition** | Calories, carbs, lipids, proteins, body weight |
-| **Condition** | Overall body health, pain, sickness, food sickness, poison, zombie infection, zombie fever |
+| **Condition** | Overall body health, carry weight, pain, sickness, food sickness, poison, zombie infection, zombie fever, the common cold, the hidden catching-a-cold meter, active antibiotics |
 | **Mind** | Panic, stress, boredom, unhappiness, anger, morale, sanity, idleness |
-| **Environment** | Wetness, temperature, discomfort, intoxication, nicotine withdrawal, fitness |
+| **Environment** | Wetness, temperature, core body temperature, air temperature, wind-chill "feels like", discomfort, intoxication, nicotine withdrawal, fitness |
+| **Moodles** | The exact 0–4 level of every active moodle (heavy load, endurance, tired, pain, panic, stress, unhappy, drunk, food eaten, hypothermia, hyperthermia) |
 | **Injuries** | Per wounded body part: health, bleed, scratch, cut, deep wound, bite, burn, fracture, stiffness, bandage life, wound infection |
 
 Every row draws a **bar** behind its value. Bar *length* is how much is there;
@@ -39,7 +40,12 @@ On a panel too narrow to hold a meaningful bar, the bars simply stop being drawn
 
 Sections are individually toggleable; the panel shrinks to whatever is left.
 `Mind` and `Environment` are off by default because most players do not want
-fourteen extra lines on screen at all times.
+seventeen extra lines on screen at all times.
+
+Some rows carry **no bar and no colour on purpose** — core temperature, the
+catching-a-cold meter, antibiotics. The readable game tree offers no bounds and
+no healthy band for those values, so the mod prints the exact number (and its
+trend) and declines to dress it in a judgement it would have had to invent.
 
 The mod is **read-only**. It never writes to your character, queues an action,
 or sends anything to a server. Nothing it does can alter a save.

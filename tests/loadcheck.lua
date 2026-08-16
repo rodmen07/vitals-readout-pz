@@ -169,8 +169,25 @@ local player = {
             getBodyParts = function()
                 return { get = function(_, i) return parts[i + 1] end }
             end,
+            -- The common cold pair (PlayerClimateDebug.lua:133-134 register
+            -- both on the BodyDamage object).
+            getColdStrength = function() return 12 end,
+            getCatchACold = function() return 0.42 end,
+            -- The thermoregulator hangs off BodyDamage
+            -- (PlayerClimateDebug.lua:84); the three getters are the ones the
+            -- environment group reads.
+            getThermoregulator = function()
+                return {
+                    getCoreCelcius = function() return 36.9 end,
+                    getTemperatureAir = function() return 8.5 end,
+                    getTemperatureAirAndWind = function() return 6.2 end,
+                }
+            end,
         }
     end,
+    -- A getter on the player itself (pget dispatch): vanilla's health panel
+    -- prints this as "Antibiotic level" (ISHealthPanel.lua:480).
+    getReduceInfectionPower = function() return 3.5 end,
 }
 
 getPlayer = function() return player end            -- luacheck: ignore 111
@@ -295,12 +312,19 @@ check(snap.hours == 8760.5, "captured the world-age clock")
 -- Data.readValue would drop the id silently; this is what makes it loud.
 for _, id in ipairs({ "hunger", "thirst", "fatigue", "endurance", "pain",
     "wetness", "temp", "calories", "carbs", "lipids", "proteins", "weight",
-    "health" }) do
+    "health", "cold", "coldcatch", "antibiotic", "coretemp", "airtemp",
+    "feelslike" }) do
     check(snap.values[id] ~= nil, "read '" .. id .. "'")
 end
 
 check(snap.values.calories == 1842, "nutrition getter dispatch")
 check(snap.values.health == 94.2, "body-damage getter dispatch")
+check(snap.values.coretemp == 36.9, "thermoregulator (thermo) getter dispatch")
+check(snap.values.antibiotic == 3.5, "player-direct (pget) getter dispatch")
+check(snap.ranges.cold and snap.ranges.cold[2] == 100,
+    "cold range came from the def literal")
+check(snap.ranges.coretemp == nil,
+    "a rangeless def stores NO range -- a fake 0..1 would draw a fake bar")
 check(snap.ranges.hunger and snap.ranges.hunger[2] == 1,
     "hunger range came from the enum")
 check(snap.ranges.pain and snap.ranges.pain[2] == 100,
@@ -392,6 +416,17 @@ do
     check(fit and fit.value:match("^%-?%d+%.%d%d$") ~= nil,
         "Fitness formats as a 2dp number, negative range included ("
         .. tostring(fit and fit.value) .. ")")
+
+    -- The rangeless rows: the number and unit survive with no range behind
+    -- them, rather than degrading to "--" or a fake percentage.
+    local core = byLabel["Core temp"]
+    check(core and core.value == "36.9 C",
+        "Core temp formats with its unit ("
+        .. tostring(core and core.value) .. ")")
+    local feels = byLabel["Feels like"]
+    check(feels and feels.value == "6.2 C",
+        "Feels like formats with its unit ("
+        .. tostring(feels and feels.value) .. ")")
 end
 
 -- ── And through Format, end to end ──────────────────────────────────────────
