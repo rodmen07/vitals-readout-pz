@@ -13,6 +13,14 @@ All notable changes to Vitals Readout are documented here.
 
 ### Added
 
+- **Public GitHub repository** (owner decision 2026-08-16, superseding the 2026-08-15 stay-local
+  decision): the mod now lives at https://github.com/rodmen07/vitals-readout-pz under the MIT
+  license, matching the sibling project's precedent. Both `mod.info` files gained a `url=`
+  line. Distribution beyond GitHub (Workshop, poster art) remains undecided; the repo is the
+  backup-and-visibility channel, and `check.ps1` remains the whole gate -- there is no CI yet.
+
+### Added
+
 - **Six new rows, every getter verified against the 42.20.2 tree.** Condition gains the common
   cold (`getBodyDamage():getColdStrength()`, 0–100 per vanilla's own debug slider, high-is-bad per
   the engine's own `setHasACold` coupling), the hidden catching-a-cold accumulator
