@@ -24,6 +24,10 @@ globals = {
     "getTextManager",
     "getCore",
     "getFileWriter",
+    -- The translator: returns the string for a key, or ECHOES THE KEY when no
+    -- translation exists (vanilla reads moodle status names through it,
+    -- ISHealthPanel.lua:472 -- the same call Data.moodleName makes).
+    "getText",
 
     -- Events and input
     "Events",

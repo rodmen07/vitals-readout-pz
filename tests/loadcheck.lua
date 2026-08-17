@@ -125,18 +125,28 @@ BodyPartType = {
     end,
 }
 
--- Moodle levels 0-4; only 1+ are reported, so HEAVY_LOAD and PAIN below are the
--- two the fixture expects to see and TIRED at 0 is the one it expects hidden.
+-- Moodle levels 0-4; only 1+ are reported. The stub deliberately defines a
+-- SUBSET of C.MOODLES' 26 members: the 11 the engine's own Lua references,
+-- plus HUNGRY (a member the mod infers from the translation file -- the
+-- fixture proves an inference that resolves produces a row) and CANT_SPRINT
+-- (active at a level whose translation key does not exist, proving the
+-- key-echo guard). Every OTHER inferred member -- NOXIOUS_SMELL, ZOMBIE,
+-- DEAD... -- is left ABSENT on purpose: the snapshot below must produce no
+-- row and no error for them, which is the pcall guard that makes carrying
+-- inferred member names safe at all.
 MoodleType = {}                                     -- luacheck: ignore 111
 for _, m in ipairs({ "HEAVY_LOAD", "ENDURANCE", "TIRED", "PAIN", "PANIC",
     "STRESS", "UNHAPPY", "DRUNK", "FOOD_EATEN", "HYPOTHERMIA",
-    "HYPERTHERMIA" }) do
+    "HYPERTHERMIA", "HUNGRY", "CANT_SPRINT" }) do
     MoodleType[m] = { id = m }
 end
 local moodleLevels = {
     [MoodleType.HEAVY_LOAD] = 3,
     [MoodleType.PAIN] = 1,
     [MoodleType.TIRED] = 0,
+    [MoodleType.HUNGRY] = 1,
+    [MoodleType.CANT_SPRINT] = 2,   -- CantSprint has only a _lvl1 key
+    [MoodleType.FOOD_EATEN] = 2,    -- the evidence-backed positive moodle
 }
 
 local player = {
@@ -283,6 +293,84 @@ do
     end
 end
 
+-- ── Declared moodles vs the engine's own translation file ───────────────────
+-- C.MOODLES claims to be "the full set the game names", and that claim decays
+-- silently: a moodle the game adds next build would simply never render, and a
+-- key it renames would turn one row's status names off with no error anywhere.
+-- So both directions are held equal against the SAME file the game's UI reads
+-- (getText("Moodles_Pain_lvl"..level), ISHealthPanel.lua:472). The engine set
+-- is derived fresh from the file each run -- no count is hard-coded here, so
+-- the check needs no editing when the game's set changes; it just fails until
+-- C.MOODLES agrees again.
+
+print("\nDeclared moodles vs the engine's translation file:")
+local moodleTranslations = {}
+do
+    local jsonPath = PZ_LUA .. "/shared/Translate/EN/Moodles.json"
+    local src
+    do
+        local fh = io.open(jsonPath, "r")
+        if fh then src = fh:read("*a"); fh:close() end
+    end
+    -- Hard failure, same doctrine as the stats panel above: "the authority was
+    -- unreadable so we passed" is the fail-silent shape this file exists
+    -- against.
+    check(src ~= nil, "engine moodle translations readable at " .. jsonPath)
+
+    if src then
+        -- Every per-level display name, kept for the getText stub below so
+        -- the snapshot's status names are pinned against the ENGINE's file
+        -- rather than against values this fixture invented.
+        for k, v in src:gmatch('"(Moodles_[A-Za-z]+_lvl[1-4])"%s*:%s*"([^"]*)"') do
+            moodleTranslations[k] = v
+        end
+        -- The distinct moodle names. [A-Za-z]+ cannot cross an underscore, so
+        -- the _desc_ keys can never match this pattern.
+        local engine = {}
+        local n = 0
+        for name in src:gmatch('"Moodles_([A-Za-z]+)_lvl[1-4]"') do
+            if not engine[name] then engine[name] = true; n = n + 1 end
+        end
+        check(n > 0, "extracted " .. n .. " moodle names from the engine file"
+            .. " -- 0 and 'all matching' must never look alike")
+
+        local declared = {}
+        for _, m in ipairs(VitalsReadout_Constants.MOODLES) do
+            declared[m.key] = true
+        end
+        -- Direction 1: every declared key exists in the file. Catches a typo
+        -- in C.MOODLES and a moodle RENAMED by a future build.
+        local phantom = {}
+        for _, m in ipairs(VitalsReadout_Constants.MOODLES) do
+            if not engine[m.key] then phantom[#phantom + 1] = m.key end
+        end
+        check(#phantom == 0, #phantom == 0
+            and "every declared moodle key exists in the engine file"
+            or ("declared keys the engine does NOT name: "
+                .. table.concat(phantom, ", ")))
+        -- Direction 2: every name in the file is declared. Catches the game
+        -- ADDING a moodle, which would otherwise silently shrink "the full
+        -- set the game names" into last build's set.
+        local absent = {}
+        for name in pairs(engine) do
+            if not declared[name] then absent[#absent + 1] = name end
+        end
+        table.sort(absent)
+        check(#absent == 0, #absent == 0
+            and "every engine moodle name is declared in C.MOODLES"
+            or ("engine names C.MOODLES does NOT declare: "
+                .. table.concat(absent, ", ")))
+    end
+end
+
+-- The translator, stubbed the way the engine behaves: the translation for a
+-- known key, THE KEY ITSELF for an unknown one (that echo is what
+-- Data.moodleName must recognise as "no name"). Backed by the real file parsed
+-- above, so the names asserted on the snapshot below are the engine's own.
+getText = function(key)                             -- luacheck: ignore 111
+    return moodleTranslations[key] or key
+end
+
 -- Give every declared stat a value, so the snapshot below exercises ALL of
 -- them rather than the eight the fixture happened to name. `mind` and
 -- `environment` are OFF by default, so their 14 rows have never been drawn in a
@@ -342,14 +430,62 @@ check(snap.ranges.carry and snap.ranges.carry[2] == 15,
     "carry capacity resolved from player:getMaxWeight(), not a literal")
 
 -- Moodles: only levels 1+ are reported, so the level-0 entry must be absent.
-check(#snap.moodles == 2,
-    "only ACTIVE moodles reported (got " .. #snap.moodles .. " of 3 set)")
+check(#snap.moodles == 5,
+    "only ACTIVE moodles reported (got " .. #snap.moodles .. " of 6 set)")
 do
-    local seen = {}
-    for _, m in ipairs(snap.moodles) do seen[m.label] = m.level end
+    local seen, names = {}, {}
+    for _, m in ipairs(snap.moodles) do
+        seen[m.label] = m.level
+        names[m.label] = m.name
+    end
     check(seen["Heavy load"] == 3, "Heavy load reported at its exact level")
     check(seen["Pain"] == 1, "Pain reported at its exact level")
     check(seen["Tired"] == nil, "a level-0 moodle is not reported at all")
+
+    -- An INFERRED member (HUNGRY is not referenced anywhere in the engine's
+    -- Lua) resolves and produces a row like any verified one.
+    check(seen["Hungry"] == 1, "an inferred member that resolves produces a row")
+    -- ...and every inferred member the stub does NOT define yields no row and
+    -- no error. NOXIOUS_SMELL stands in for all 13 absent ones; reaching this
+    -- line at all proves none of them threw.
+    check(seen["Noxious smell"] == nil,
+        "a member this build lacks yields NO row, silently")
+
+    -- The per-level status name came through Data from the ENGINE's own file
+    -- (the getText stub serves the parsed Moodles.json, so this pins the key
+    -- construction and the echo guard, not fixture-invented prose).
+    local wantHungry = moodleTranslations["Moodles_Hungry_lvl1"]
+    check(wantHungry ~= nil,
+        "the engine file names Hungry lvl1 (" .. tostring(wantHungry) .. ")")
+    check(names["Hungry"] ~= nil and names["Hungry"] == wantHungry,
+        "Hungry's status name is the engine's own ("
+        .. tostring(names["Hungry"]) .. ")")
+
+    -- CANT_SPRINT is active at level 2, a level whose key does not exist
+    -- (CantSprint has only _lvl1), so getText echoes the key back -- which
+    -- must read as NO name, never reach the player as "Moodles_...".
+    check(seen["Can't sprint"] == 2,
+        "Can't sprint reported at its exact level")
+    check(names["Can't sprint"] == nil,
+        "a key echo from getText reads as NO name, not as a raw key")
+
+    -- The good flag travels with the snapshot in BOTH directions: set on the
+    -- one evidence-backed positive moodle, absent on every other. Format
+    -- colours on this flag, so a flag that failed to travel would repaint
+    -- Well Fed red again with every test still green -- exactly the bug this
+    -- expansion fixed.
+    check(seen["Food eaten"] == 2, "Food eaten reported at its exact level")
+    local wantFed = moodleTranslations["Moodles_FoodEaten_lvl2"]
+    check(wantFed ~= nil and names["Food eaten"] == wantFed,
+        "Food eaten's status name is the engine's own ("
+        .. tostring(names["Food eaten"]) .. ")")
+    for _, m in ipairs(snap.moodles) do
+        if m.label == "Food eaten" then
+            check(m.good == true, "Food eaten carries its good flag")
+        else
+            check(m.good == nil, m.label .. " carries no good flag")
+        end
+    end
 end
 check(snap.injuries[1] and snap.injuries[1].name == "Right Forearm",
     "wounded part resolved its display name")
@@ -447,6 +583,32 @@ for _, r in ipairs(rows) do
 end
 check(sawNeeds, "Needs section rendered")
 check(sawInjury, "injury row rendered")
+
+-- The moodle rows, end to end: the game's status name reaches the rendered
+-- label, and the good flag reaches the colour. Both cross the Data -> Format
+-- seam, which no unit test crosses.
+do
+    local byLabel = {}
+    for _, r in ipairs(rows) do
+        if r.kind == "row" then byLabel[r.label] = r end
+    end
+    local hungry = "Hungry - " .. tostring(moodleTranslations["Moodles_Hungry_lvl1"])
+    check(byLabel[hungry] ~= nil,
+        "moodle row renders label plus the engine's status name ("
+        .. hungry .. ")")
+    local fed = "Food eaten - "
+        .. tostring(moodleTranslations["Moodles_FoodEaten_lvl2"])
+    local fedRow = byLabel[fed]
+    check(fedRow ~= nil, "Food eaten row rendered (" .. fed .. ")")
+    if fedRow then
+        local G = VitalsReadout_Constants.COLOR_GOOD
+        check(math.abs(fedRow.r - G.r) < 1e-6
+            and math.abs(fedRow.g - G.g) < 1e-6,
+            "Food eaten renders GOOD at level 2, not half-bad")
+    end
+    check(byLabel["Can't sprint"] ~= nil,
+        "a moodle with no status name renders its plain label")
+end
 
 -- ── Column geometry never overflows the panel ───────────────────────────────
 -- The bar lives between the label and the value column, so its width is a

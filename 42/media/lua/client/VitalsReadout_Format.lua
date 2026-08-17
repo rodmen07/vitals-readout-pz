@@ -252,15 +252,32 @@ function F.buildModel(snapshot, opts)
         if #moodles > 0 then
             rows[#rows + 1] = { kind = "header", label = C.MOODLE_GROUP_TITLE }
             for _, m in ipairs(moodles) do
-                -- Level 1-4, so badness is level/MAX. A moodle showing at all
-                -- is bad news by definition -- there is no moodle for "doing
-                -- well" -- so this needs no goodHigh handling and the scale
-                -- comes from the engine's own 0-4, not from a guess.
+                -- Level 1-4. Fill is level/MAX -- how much of the moodle
+                -- there is, a fact either way. Colour is a judgement and
+                -- follows the entry's evidence: the default reading is
+                -- bad-as-it-rises, but a moodle marked `good` in C.MOODLES
+                -- (Well Fed, whose level names carry no negative language at
+                -- any level) is good news, so it renders GOOD at every level.
+                -- The old premise here -- "a moodle showing at all is bad
+                -- news by definition" -- was false the whole time FOOD_EATEN
+                -- was in the list, and painted a well-fed character red for
+                -- the best nutrition state in the game.
                 local t = m.level / C.MOODLE_MAX_LEVEL
-                local r, g, b = F.color(t)
+                local r, g, b = F.color(m.good and 0 or t)
+                -- The game's own per-level status name, when Data could fetch
+                -- one: "Hungry - Peckish" reads as the game speaking, a bare
+                -- "Hungry 1 / 4" as the mod summarising. Collapsed when the
+                -- name merely repeats the label ("Pain - Pain" says less than
+                -- "Pain"). ASCII hyphen, not an em dash: nothing has proven
+                -- PZ's Small font renders one (the degree-sign doctrine).
+                local label = m.label
+                if type(m.name) == "string" and m.name ~= ""
+                    and m.name ~= m.label then
+                    label = m.label .. " - " .. m.name
+                end
                 rows[#rows + 1] = {
                     kind  = "row",
-                    label = m.label,
+                    label = label,
                     value = string.format("%d / %d", m.level, C.MOODLE_MAX_LEVEL),
                     fill  = t,
                     r = r, g = g, b = b,

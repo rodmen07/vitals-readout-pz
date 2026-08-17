@@ -14,6 +14,22 @@ All notable changes to Vitals Readout are documented here.
 
 ### Added
 
+- **The full moodle set, with the game's own status names** (owner direction 2026-08-16: "add
+  status effects from positive and negative moodles"). The moodle block grows from the 11 members
+  the engine's Lua references to all 26 moodles the engine's translation file names
+  (`shared/Translate/EN/Moodles.json`): Angry, Bleeding, Bored, Can't sprint, Dead, Has a cold,
+  Hungry, Injured, Noxious smell, Sick, Thirst, Uncomfortable, Wet, Windchill and Zombie join the
+  list. Each row now shows the game's per-level status name — "Hungry - Peckish",
+  "Bleeding - Massive Blood Loss" — fetched exactly the way vanilla's health panel does
+  (`getText("Moodles_<Name>_lvl<level>")`, ISHealthPanel.lua:472), falling back to the plain
+  label when the translator is unavailable or echoes the key (some moodles genuinely lack levels:
+  CantSprint has only lvl1, Dead and Zombie only lvl4). The 15 new member spellings are inferred
+  from the translation keys by the rule the verified 11 obey and are resolved through the same
+  pcall guard as every stat — a member this build lacks yields no row, never an error. No effect
+  numbers are shown anywhere: the file carries none (nothing like "-20% melee damage"; those
+  numbers live in Java), so the game's words are the whole deliverable, per the no-invented-claims
+  doctrine. `loadcheck` now holds `C.MOODLES` equal to the translation file's set in both
+  directions, so a moodle the game adds or renames fails the gate instead of silently drifting.
 - **Public GitHub repository** (owner decision 2026-08-16, superseding the 2026-08-15 stay-local
   decision): the mod now lives at https://github.com/rodmen07/vitals-readout-pz under the MIT
   license, matching the sibling project's precedent. Both `mod.info` files gained a `url=`
@@ -35,14 +51,29 @@ All notable changes to Vitals Readout are documented here.
   rounds to zero. Guarded both ways: a non-stat def must carry bounds or the flag, and a fake range
   in the snapshot is asserted absent.
 
+### Fixed
+
+- **"Food eaten" (Well Fed) coloured progressively BAD as it rose — the one moodle where rising
+  is good.** The block coloured every row by level/4 on the stated premise that "a moodle showing
+  at all is bad news by definition"; that premise was false the whole time `FOOD_EATEN` was in the
+  list, so a well-fed character drew a red-tinted row for the best nutrition state in the game.
+  Same defect class as the macro colours (a confident judgement the evidence does not support),
+  caught by reading the engine's own level names, not by the tests — which cannot see that
+  red-for-good is wrong. A moodle is now classified positive ONLY on the strength of its own
+  level names; FoodEaten (Satiated / Well Fed / Stuffed / Full to Bursting — no negative language
+  at any level) is today's whole set, it renders GOOD at every level, and a test pins that the
+  set stays exactly that size until evidence widens it.
+
 ### Confirmed absent (searched for, not found, recorded so nobody searches twice)
 
-- **The moodle list is complete, not partial.** An exhaustive sweep found exactly 28 `MoodleType`
-  references in the whole tree; the distinct member set is precisely the 11 already shown.
-  Translation keys prove more moodle kinds exist (Windchill, HasACold, Bleeding…), but their
-  SCREAMING_SNAKE member spellings appear nowhere in Lua, so adding them would be the guessing this
-  mod exists to replace. There is also no enumeration API — the only non-`getMoodleLevel` method
-  vanilla ever calls on a Moodles object is the void `Update()`.
+- **The moodle list is complete, not partial** *(superseded 2026-08-16 by the expansion above:
+  the translation file turned out to name the full 26-moodle set with per-level display names,
+  which is exactly the "real reference in the readable tree" the original note said adding more
+  would need — so the 15 extra members are now declared as guarded inferences rather than left
+  out as guesses)*. The facts stand: an exhaustive sweep found exactly 28 `MoodleType` references
+  in the whole tree, the distinct member set is precisely the 11 first shipped, and there is no
+  enumeration API — the only non-`getMoodleLevel` method vanilla ever calls on a Moodles object
+  is the void `Update()`. What changed is the conclusion drawn from them.
 - **No body-temperature threshold exists in the readable tree** — not even a 36.5. Core temp is
   therefore rangeless and neutral; the hypo/hyperthermia moodle levels carry the judgement.
 - **No overall body-wetness getter exists on BodyDamage** (only the per-thermal-node ones), and

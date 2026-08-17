@@ -382,38 +382,76 @@ C.INJURY_GROUP_TITLE = "Injuries"
 -- client/ISUI/ISFitnessUI.lua:215,219. The icons show a moodle is present; the
 -- LEVEL is the number they only imply, which is the whole reason to draw this.
 --
--- THE LIST IS THE 11 NAMES THE ENGINE'S OWN LUA REFERENCES, AND NO MORE --
--- AND AS OF 2026-08-16 THAT IS KNOWN TO BE ALL OF THEM. An exhaustive sweep
--- of the 42.20.2 tree found exactly 28 occurrences of the token MoodleType,
--- every one a direct MoodleType.<MEMBER> reference, and the distinct member
--- set is precisely these 11. Unlike CharacterStat -- where ISStatsAndBody.lua
--- enumerates all 24 in one place -- nothing in the tree enumerates MoodleType,
--- and there is no getNumMoodles()/getMoodleType(i) call anywhere to iterate
--- with (the ONLY other method vanilla calls on a Moodles object is the void
--- Update(), ISRadioInteractions.lua:256). The game certainly has more moodles
--- than these -- translation keys prove it (Moodles_Windchill_lvl,
--- Moodles_HasACold_lvl, Moodles_Bleeding_lvl...) -- but translation keys are
--- CamelCase and B42 members are SCREAMING_SNAKE, so their member spellings are
--- not verifiable from Lua, and guessing them is the same invention this mod
--- has removed three times already. A guessed name would resolve to nil and the
--- row would silently never appear -- a gap the player could not see.
+-- THE LIST IS THE 26 MOODLES THE ENGINE'S OWN TRANSLATION FILE NAMES
+-- (shared/Translate/EN/Moodles.json, the file vanilla's health panel reads
+-- through getText("Moodles_Pain_lvl"..level) at ISHealthPanel.lua:472), and
+-- tests/loadcheck.lua holds the two sets equal in BOTH directions, so a
+-- moodle added or renamed by a future build fails the gate instead of
+-- silently drifting.
 --
--- Adding one later is a single line HERE and nothing else, once a real
--- reference for it turns up in the engine's tree.
+-- Two tiers of confidence, deliberately mixed and each guarded:
+--   * 11 member spellings are VERIFIED: an exhaustive sweep of the 42.20.2
+--     Lua tree found exactly these MoodleType.<MEMBER> references and no
+--     others.
+--   * the other 15 are INFERRED from the translation key by the CamelCase ->
+--     SCREAMING_SNAKE rule the verified overlap obeys (HeavyLoad <->
+--     HEAVY_LOAD, FoodEaten <-> FOOD_EATEN); nothing in the readable tree can
+--     confirm them, because nothing in Lua enumerates MoodleType and there is
+--     no getNumMoodles()/getMoodleType(i) to iterate with. Each is resolved
+--     through the same pcall guard as every CharacterStat: a member this
+--     build lacks yields NO ROW, silently and safely, rather than an error.
+--     (tests/test_format.lua pins that every `type` below IS the mechanical
+--     conversion of its `key`, so a transcription slip cannot hide among the
+--     inferences.)
+--
+-- Fields per entry:
+--   type   MoodleType member name (verified or inferred as above)
+--   key    the translation-key stem, exactly as Moodles.json spells it;
+--          Data builds "Moodles_<key>_lvl<level>" from it to fetch the
+--          game's own per-level status name ("Peckish", "Well Fed"...)
+--   label  fallback text when the translation is unreachable, and the stable
+--          row identity the tests key on
+--   good   ONLY on the strength of the moodle's own level names. FoodEaten is
+--          the single moodle whose level names carry no negative language at
+--          any level (Satiated / Well Fed / Stuffed / Full to Bursting), and
+--          vanilla's health panel treats it as the fed state. Everything else
+--          names harm, limitation or discomfort at some level and stays on
+--          the default bad-as-it-rises reading. When the evidence is absent
+--          the flag is absent -- the macro/weight precedent decides this.
+--
+-- The first 11 keep their shipped order (verified in game); the 15 inferred
+-- ones follow alphabetically.
 C.MOODLE_GROUP_ID = "moodles"
 C.MOODLE_GROUP_TITLE = "Moodles"
 C.MOODLES = {
-    { type = "HEAVY_LOAD",   label = "Heavy load" },
-    { type = "ENDURANCE",    label = "Endurance" },
-    { type = "TIRED",        label = "Tired" },
-    { type = "PAIN",         label = "Pain" },
-    { type = "PANIC",        label = "Panic" },
-    { type = "STRESS",       label = "Stress" },
-    { type = "UNHAPPY",      label = "Unhappy" },
-    { type = "DRUNK",        label = "Drunk" },
-    { type = "FOOD_EATEN",   label = "Food eaten" },
-    { type = "HYPOTHERMIA",  label = "Hypothermia" },
-    { type = "HYPERTHERMIA", label = "Hyperthermia" },
+    { type = "HEAVY_LOAD",   key = "HeavyLoad",    label = "Heavy load" },
+    { type = "ENDURANCE",    key = "Endurance",    label = "Endurance" },
+    { type = "TIRED",        key = "Tired",        label = "Tired" },
+    { type = "PAIN",         key = "Pain",         label = "Pain" },
+    { type = "PANIC",        key = "Panic",        label = "Panic" },
+    { type = "STRESS",       key = "Stress",       label = "Stress" },
+    { type = "UNHAPPY",      key = "Unhappy",      label = "Unhappy" },
+    { type = "DRUNK",        key = "Drunk",        label = "Drunk" },
+    { type = "FOOD_EATEN",   key = "FoodEaten",    label = "Food eaten",
+      good = true },
+    { type = "HYPOTHERMIA",  key = "Hypothermia",  label = "Hypothermia" },
+    { type = "HYPERTHERMIA", key = "Hyperthermia", label = "Hyperthermia" },
+    -- Inferred member spellings begin here (see the note above).
+    { type = "ANGRY",         key = "Angry",         label = "Angry" },
+    { type = "BLEEDING",      key = "Bleeding",      label = "Bleeding" },
+    { type = "BORED",         key = "Bored",         label = "Bored" },
+    { type = "CANT_SPRINT",   key = "CantSprint",    label = "Can't sprint" },
+    { type = "DEAD",          key = "Dead",          label = "Dead" },
+    { type = "HAS_A_COLD",    key = "HasACold",      label = "Has a cold" },
+    { type = "HUNGRY",        key = "Hungry",        label = "Hungry" },
+    { type = "INJURED",       key = "Injured",       label = "Injured" },
+    { type = "NOXIOUS_SMELL", key = "NoxiousSmell",  label = "Noxious smell" },
+    { type = "SICK",          key = "Sick",          label = "Sick" },
+    { type = "THIRST",        key = "Thirst",        label = "Thirst" },
+    { type = "UNCOMFORTABLE", key = "Uncomfortable", label = "Uncomfortable" },
+    { type = "WET",           key = "Wet",           label = "Wet" },
+    { type = "WINDCHILL",     key = "Windchill",     label = "Windchill" },
+    { type = "ZOMBIE",        key = "Zombie",        label = "Zombie" },
 }
 -- Moodle levels run 0-4; 0 means the moodle is not showing at all.
 C.MOODLE_MAX_LEVEL = 4

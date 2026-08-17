@@ -263,17 +263,44 @@ function D.snapshot(player)
     return snap
 end
 
+--- The game's own status name for a moodle at a level, or nil.
+---
+--- "Peckish", "Well Fed", "Massive Blood Loss" -- the per-level display names
+--- vanilla itself shows, fetched exactly the way vanilla's health panel does:
+--- getText("Moodles_<key>_lvl<level>") (ISHealthPanel.lua:472). Nil means "no
+--- name available" and the caller falls back to the def's static label.
+---
+--- Two failure shapes are guarded, both real:
+---   * getText missing entirely (the engine not up yet) -- pcall eats it.
+---   * getText ECHOING THE KEY, which is what the Translator does for a key
+---     with no translation. That is a normal state, not an error: CantSprint
+---     has only a lvl1 name, Dead and Zombie only lvl4, so a level between
+---     gets the echo and must read as "no name", never as a row that prints
+---     "Moodles_Dead_lvl2" at the player.
+--- @param m table      a C.MOODLES entry
+--- @param level number 1..4
+--- @return string|nil
+function D.moodleName(m, level)
+    if not m or type(m.key) ~= "string" then return nil end
+    local key = "Moodles_" .. m.key .. "_lvl" .. tostring(level)
+    local ok, name = pcall(function() return getText(key) end)
+    if not ok or type(name) ~= "string" then return nil end
+    if name == "" or name == key then return nil end
+    return name
+end
+
 --- Active moodles and their exact levels.
 ---
 --- Only moodles at level 1+ are returned: level 0 means the moodle is not
---- showing at all, and a list of eleven zeroes is not information. The icons
---- already tell the player a moodle is present; the LEVEL is the number they
---- only imply, and is the reason this block exists.
+--- showing at all, and a list of twenty-six zeroes is not information. The
+--- icons already tell the player a moodle is present; the LEVEL is the number
+--- they only imply, and is the reason this block exists.
 ---
 --- A MoodleType member this build does not have simply yields nothing, exactly
---- like an absent CharacterStat -- see the note on C.MOODLES for why the list
---- is limited to names the engine's own Lua references.
---- @return table  array of { label, level }
+--- like an absent CharacterStat -- the guard that lets C.MOODLES carry the 15
+--- member names inferred from the translation file (see the note there): a
+--- wrong inference costs a missing row, never an error.
+--- @return table  array of { label, level, name?, good? }
 function D.readMoodles(player)
     local out = {}
     if not player then return out end
@@ -289,7 +316,12 @@ function D.readMoodles(player)
             return moodles:getMoodleLevel(t)
         end)
         if okL and type(level) == "number" and level > 0 then
-            out[#out + 1] = { label = m.label, level = level }
+            out[#out + 1] = {
+                label = m.label,
+                level = level,
+                name  = D.moodleName(m, level),
+                good  = m.good or nil,
+            }
         end
     end
     return out

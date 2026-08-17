@@ -404,6 +404,82 @@ return function(H)
             assertEquals(rows[1].kind, "note", "nothing to show")
         end)
 
+        local MOODLES_ONLY = { needs = false, nutrition = false,
+                               condition = false, mind = false,
+                               environment = false, injuries = false }
+
+        it("shows the game's own status name beside the moodle label", function()
+            -- "Hungry - Peckish" is the game speaking; a bare "Hungry 1 / 4"
+            -- is the mod summarising. The name comes from Data (getText over
+            -- the engine's Moodles.json keys); Format only renders it.
+            local s = snap()
+            s.moodles = { { label = "Hungry", level = 1, name = "Peckish" } }
+            local rows = F.buildModel(s, { groups = MOODLES_ONLY,
+                rateFn = function() return nil end })
+            assertEquals(rows[2].label, "Hungry - Peckish")
+            assertEquals(rows[2].value, "1 / 4")
+        end)
+
+        it("falls back to the plain label when no status name arrived", function()
+            -- getText unavailable, or the key echoed back (CantSprint has only
+            -- a lvl1 name; Dead and Zombie only lvl4): Data sends no name and
+            -- the row must not degrade -- and must never print a raw
+            -- "Moodles_..." key at the player, which is Data's guard, pinned
+            -- here as the absence of any separator.
+            local s = snap()
+            s.moodles = { { label = "Can't sprint", level = 1 } }
+            local rows = F.buildModel(s, { groups = MOODLES_ONLY,
+                rateFn = function() return nil end })
+            assertEquals(rows[2].label, "Can't sprint")
+        end)
+
+        it("collapses a status name that merely repeats the label", function()
+            -- Moodles_Pain_lvl2 is "Pain": "Pain - Pain" says less than
+            -- "Pain", so the echo is dropped rather than rendered.
+            local s = snap()
+            s.moodles = { { label = "Pain", level = 2, name = "Pain" } }
+            local rows = F.buildModel(s, { groups = MOODLES_ONLY,
+                rateFn = function() return nil end })
+            assertEquals(rows[2].label, "Pain")
+        end)
+
+        it("renders a good moodle GOOD at every level", function()
+            -- THE FOOD-EATEN BUG (filed 2026-08-16): the block coloured every
+            -- moodle by level/4 on the premise that "a moodle showing at all
+            -- is bad news by definition". FOOD_EATEN (Well Fed) falsified
+            -- that premise the whole time: its level names carry no negative
+            -- language at any level (Satiated / Well Fed / Stuffed / Full to
+            -- Bursting), yet a well-fed character drew a red-tinted row for
+            -- the best nutrition state in the game. This fails without the
+            -- `good` handling: level 4 would render COLOR_BAD.
+            for _, level in ipairs({ 1, 4 }) do
+                local s = snap()
+                s.moodles = { { label = "Food eaten", level = level,
+                                name = "Well Fed", good = true } }
+                local rows = F.buildModel(s, { groups = MOODLES_ONLY,
+                    rateFn = function() return nil end })
+                assertNear(rows[2].r, C.COLOR_GOOD.r,
+                    1e-9, "good moodle red channel at level " .. level)
+                assertNear(rows[2].g, C.COLOR_GOOD.g,
+                    1e-9, "good moodle green channel at level " .. level)
+                -- The FILL still reports level/4: how much of the moodle
+                -- there is stays a fact; only the judgement changed.
+                assertNear(rows[2].fill, level / 4)
+            end
+        end)
+
+        it("still colours an ordinary moodle worse as it rises", function()
+            -- The default reading survives the good flag: a moodle without
+            -- evidence of being positive keeps bad-as-it-rises.
+            local s = snap()
+            s.moodles = { { label = "Hungry", level = 4,
+                            name = "Starving to Death" } }
+            local rows = F.buildModel(s, { groups = MOODLES_ONLY,
+                rateFn = function() return nil end })
+            assertNear(rows[2].r, C.COLOR_BAD.r)
+            assertNear(rows[2].g, C.COLOR_BAD.g)
+        end)
+
         it("prints a rangeless row with no bar and no judgement", function()
             -- coldcatch: the tree offers NO scale for it, so the row is the
             -- exact number and its trend. fill nil means no bar to draw;
@@ -608,6 +684,64 @@ return function(H)
                     "no GROUP_VISIBLE entry for " .. id)
             end
             assertTrue(C.GROUP_VISIBLE[C.INJURY_GROUP_ID] ~= nil)
+        end)
+
+        it("gives every moodle a type, a key and a label, each unique",
+            function()
+                local types, keys, labels = {}, {}, {}
+                for _, m in ipairs(C.MOODLES) do
+                    assertTrue(type(m.type) == "string" and m.type ~= "",
+                        "moodle missing type")
+                    assertTrue(type(m.key) == "string" and m.key ~= "",
+                        m.type .. " missing its translation-key stem")
+                    assertTrue(type(m.label) == "string" and m.label ~= "",
+                        m.type .. " missing its fallback label")
+                    assertNil(types[m.type], "duplicate type " .. m.type)
+                    assertNil(keys[m.key], "duplicate key " .. m.key)
+                    assertNil(labels[m.label], "duplicate label " .. m.label)
+                    types[m.type], keys[m.key], labels[m.label] =
+                        true, true, true
+                end
+            end)
+
+        it("derives every moodle type from its key by the one rule the "
+            .. "verified members obey", function()
+            -- The 11 members found in the engine's own Lua all relate to
+            -- their translation key by the same mechanical CamelCase ->
+            -- SCREAMING_SNAKE conversion (HeavyLoad -> HEAVY_LOAD, FoodEaten
+            -- -> FOOD_EATEN, HasACold -> HAS_A_COLD). The 15 inferred members
+            -- exist ONLY through that rule, so a transcription slip in either
+            -- column is a moodle that silently never renders -- this is the
+            -- check that keeps the inference honest. The conversion here is
+            -- written independently of Constants (which stores both columns
+            -- as literals), so it cross-examines the table rather than
+            -- restating it.
+            local function snake(key)
+                local s = key:gsub("(%l)(%u)", "%1_%2")
+                s = s:gsub("(%u)(%u%l)", "%1_%2")
+                return s:upper()
+            end
+            for _, m in ipairs(C.MOODLES) do
+                assertEquals(m.type, snake(m.key),
+                    m.key .. " should derive " .. snake(m.key)
+                    .. ", but the table says " .. m.type)
+            end
+        end)
+
+        it("marks good ONLY the moodle whose level names earn it", function()
+            -- Positive classification needs evidence, not vibes (the
+            -- macro/weight precedent). Today the evidence-backed set is
+            -- exactly {FOOD_EATEN}: the one moodle whose level names carry no
+            -- negative language at any level (Satiated / Well Fed / Stuffed /
+            -- Full to Bursting). Widening this set requires quoting the
+            -- level-name evidence for the newcomer in C.MOODLES -- and then
+            -- updating this pin.
+            local good = {}
+            for _, m in ipairs(C.MOODLES) do
+                if m.good then good[#good + 1] = m.type end
+            end
+            assertEquals(#good, 1, "exactly one evidence-backed good moodle")
+            assertEquals(good[1], "FOOD_EATEN")
         end)
     end)
 end
