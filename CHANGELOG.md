@@ -53,6 +53,33 @@ All notable changes to Vitals Readout are documented here.
 
 ### Fixed
 
+- **The Moodles block had no section toggle — the only rendered block a player could not turn
+  off** (QA adversarial pass, 2026-08-17). The options page builds one tickbox per declared group
+  plus the generated injuries block, but the generated moodle block — since the 26-moodle
+  expansion the largest possible block in the panel — was never added to that list, while the
+  page's own description promised "Which blocks the panel draws. Turn off what you don't read."
+  The visibility plumbing existed end to end (`GROUP_VISIBLE.moodles`, honoured by the model
+  builder); only the tickbox was missing, so the option was unreachable rather than broken.
+  Fixed by listing the moodle block on the page (before Injuries, the order the panel draws
+  them), and guarded against recurrence: `loadcheck` now registers the page against a stub of
+  the documented `PZAPI.ModOptions` surface and holds the section toggles equal to
+  `GROUP_VISIBLE` in both directions — a future generated block without a toggle, or a toggle
+  with no block behind it, fails the gate — plus a behaviour test proving the moodle toggle
+  actually removes and restores the block, not merely that a control exists.
+- **Two note strings shipped an em dash the mod's own doctrine calls unproven.** The moodle
+  separator is an ASCII hyphen and the temperature suffix is " C" precisely because nothing has
+  proven PZ's Small font renders an em dash or a degree sign — yet "Nothing to show — enable a
+  section…" and the row-budget note "+N more rows — panel is at the screen edge" both carried
+  one, drawn in exactly that font at exactly the moments that matter (empty panel, full panel).
+  Both now use the ASCII hyphen, and a unit test pins every mod-authored note string to ASCII
+  across all three note-producing paths (engine-provided status names stay exempt: they are the
+  game's own text).
+- **The row-budget note's singular branch ("+1 more row") was unreachable dead code, and the test
+  named for it never tested it.** Truncation keeps `maxRows − 1` content rows, so the smallest
+  possible overflow already drops two rows — the one that did not fit plus the one the note
+  displaced. The branch is removed rather than kept as decoration, and the replacement test pins
+  the real invariant: the tightest overflow reports "+2 more rows".
+
 - **"Food eaten" (Well Fed) coloured progressively BAD as it rose — the one moodle where rising
   is good.** The block coloured every row by level/4 on the stated premise that "a moodle showing
   at all is bad news by definition"; that premise was false the whole time `FOOD_EATEN` was in the

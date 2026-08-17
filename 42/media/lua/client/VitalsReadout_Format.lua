@@ -315,7 +315,10 @@ function F.buildModel(snapshot, opts)
     end
 
     if #rows == 0 then
-        rows[#rows + 1] = { kind = "note", label = "Nothing to show — enable a section in Options > Mods." }
+        -- ASCII hyphen, like every string this mod authors: nothing has proven
+        -- PZ's Small font renders an em dash (the degree-sign doctrine), and a
+        -- note is drawn in exactly that font.
+        rows[#rows + 1] = { kind = "note", label = "Nothing to show - enable a section in Options > Mods." }
     end
 
     -- Budget the rows to what the panel can actually show, and SAY what did not
@@ -336,11 +339,18 @@ function F.buildModel(snapshot, opts)
         -- One slot is spent on the note itself, so the note can never be the
         -- thing that gets truncated away.
         for i = 1, opts.maxRows - 1 do kept[i] = rows[i] end
+        -- `dropped` is always at least 2 by construction: truncation keeps
+        -- maxRows-1 content rows, so the smallest overflow (#rows = maxRows+1)
+        -- already loses two -- the row that did not fit plus the row the note
+        -- displaced.  There is deliberately no singular "+1 more row" branch
+        -- for a string that cannot print; a unit test pins the minimum.
+        -- ASCII hyphen for the same reason as the note above: the em dash is
+        -- unproven in the font this line renders in.
         local dropped = #rows - #kept
         kept[#kept + 1] = {
             kind = "note",
-            label = string.format("+%d more row%s — panel is at the screen edge",
-                dropped, dropped == 1 and "" or "s"),
+            label = string.format("+%d more rows - panel is at the screen edge",
+                dropped),
         }
         return kept
     end

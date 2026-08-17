@@ -873,6 +873,151 @@ else
         or ("bare '%' in label(s): " .. table.concat(bad, ", ")))
 end
 
+-- ── The options page offers a toggle for every block the panel draws ────────
+-- The modules were loaded at the top of this file with PZAPI, Events and
+-- Keyboard all NIL -- the degraded path, which must stay tested. This section
+-- is the OTHER half: bring up a faithful minimal PZAPI.ModOptions (the surface
+-- documented in Options' own header, read out of client/PZAPI/ModOptions.lua),
+-- reload Options so registration succeeds, and hold the page's section
+-- toggles equal to C.GROUP_VISIBLE in both directions.
+--
+-- Why this guard exists: the moodle block shipped 2026-08-15 with visibility
+-- plumbing end to end (C.GROUP_VISIBLE.moodles, Format's group check) but NO
+-- tickbox. By 2026-08-16 it was the largest possible block in the panel (26
+-- types) and the only one a player could not turn off, while the page's own
+-- description said "Which blocks the panel draws. Turn off what you don't
+-- read." A generated block is added to _sectionDefs by hand, so the next one
+-- can make the same mistake; this is what fails when it does. Both producers
+-- take no options or flags, so this single comparison covers the whole space.
+
+print("\nSection toggles vs the blocks the panel draws:")
+do
+    local builtPage = nil
+    Keyboard = { KEY_F7 = 65 }                      -- luacheck: ignore 111
+    PZAPI = { ModOptions = {} }                     -- luacheck: ignore 111
+    -- Dot-form with an explicit throwaway self: the page's own colon-methods
+    -- carry their own implicit self, which would shadow create's under the
+    -- colon form and luacheck rightly objects.
+    function PZAPI.ModOptions.create(_, modId, modName)
+        local page = { _options = {}, id = modId, name = modName }
+        local function addOpt(id, value)
+            local opt = { value = value }
+            function opt:getValue() return self.value end
+            function opt:setValue(v) self.value = v end
+            page._options[id] = opt
+            return opt
+        end
+        function page:addTitle(t) end               -- luacheck: ignore 212
+        function page:addDescription(t) end         -- luacheck: ignore 212
+        function page:addSeparator() end
+        function page:addTickBox(id, name, value) return addOpt(id, value) end
+        function page:addSlider(id, name, mn, mx, st, value)
+            return addOpt(id, value)
+        end
+        function page:addKeyBind(id, name, key) return addOpt(id, key) end
+        function page:getOption(id) return page._options[id] end
+        builtPage = page
+        return page
+    end
+    function PZAPI.ModOptions.load() end
+
+    local reloaded, rerr = pcall(dofile, client .. "VitalsReadout_Options.lua")
+    check(reloaded, "Options reloads with PZAPI present"
+        .. (reloaded and "" or ("  -> " .. tostring(rerr))))
+    check(VitalsReadout_Options.isRegistered(),
+        "the settings page registered against the stub API")
+
+    if builtPage then
+        -- Both derived sets are printed in every failure message: a
+        -- mis-derived set is otherwise invisible in both directions on a
+        -- clean tree, and the control run is the only moment it is observed.
+        local pageToggles = {}
+        for id in pairs(builtPage._options) do
+            local stem = id:match("^sec_(.+)$")
+            if stem then pageToggles[#pageToggles + 1] = stem end
+        end
+        table.sort(pageToggles)
+        local visKeys = {}
+        for k in pairs(VitalsReadout_Constants.GROUP_VISIBLE) do
+            visKeys[#visKeys + 1] = k
+        end
+        table.sort(visKeys)
+        -- Read-nothing refusals, not count pins: the sets are derived fresh
+        -- each run and the comparisons below do the real work.
+        check(#visKeys > 0, "GROUP_VISIBLE yielded keys to compare")
+        check(#pageToggles > 0, "the page yielded sec_* toggles to compare")
+
+        -- Direction 1: every block the panel can draw has a toggle. This is
+        -- the direction the moodle block failed for two days.
+        local untoggleable = {}
+        for _, k in ipairs(visKeys) do
+            if builtPage._options["sec_" .. k] == nil then
+                untoggleable[#untoggleable + 1] = k
+            end
+        end
+        check(#untoggleable == 0, #untoggleable == 0
+            and ("every GROUP_VISIBLE block has a section toggle ("
+                .. table.concat(visKeys, ", ") .. ")")
+            or ("blocks the panel draws but the page cannot toggle: "
+                .. table.concat(untoggleable, ", ") .. " (page toggles: "
+                .. table.concat(pageToggles, ", ") .. ")"))
+
+        -- Direction 2: every toggle writes a real block. A sec_* option whose
+        -- group key does not exist is dead UI -- ticked or not, nothing moves.
+        local dead = {}
+        for _, stem in ipairs(pageToggles) do
+            if VitalsReadout_Constants.GROUP_VISIBLE[stem] == nil then
+                dead[#dead + 1] = stem
+            end
+        end
+        check(#dead == 0, #dead == 0
+            and ("every section toggle writes a real block ("
+                .. table.concat(pageToggles, ", ") .. ")")
+            or ("toggles with no block behind them: "
+                .. table.concat(dead, ", ") .. " (GROUP_VISIBLE keys: "
+                .. table.concat(visKeys, ", ") .. ")"))
+
+        -- The behaviour difference, not just existence: a toggle can exist,
+        -- point at a misspelled key, and pass both directions above. Turning
+        -- the moodle toggle off must remove the block from the model; turning
+        -- it back on must restore it. Same snapshot the end-to-end checks
+        -- used, which carries 5 active moodles.
+        local moodleOpt =
+            builtPage._options["sec_" .. VitalsReadout_Constants.MOODLE_GROUP_ID]
+        check(moodleOpt ~= nil, "the moodle toggle exists to exercise")
+        if moodleOpt then
+            local function moodleHeaderShown()
+                local m = VitalsReadout_Format.buildModel(snap, {
+                    groups = VitalsReadout_Constants.GROUP_VISIBLE,
+                    hideZeros = false,
+                })
+                for _, r in ipairs(m) do
+                    if r.kind == "header" and r.label
+                        == VitalsReadout_Constants.MOODLE_GROUP_TITLE then
+                        return true
+                    end
+                end
+                return false
+            end
+            check(moodleOpt:getValue() == true,
+                "the moodle toggle defaults ON, matching GROUP_VISIBLE")
+            check(moodleHeaderShown(),
+                "baseline: the moodle block renders while the toggle is on")
+            moodleOpt:setValue(false)
+            VitalsReadout_Options.applyToConstants()
+            check(VitalsReadout_Constants.GROUP_VISIBLE.moodles == false,
+                "saving the toggle OFF lands in GROUP_VISIBLE")
+            check(not moodleHeaderShown(),
+                "toggle OFF removes the moodle block from the model")
+            moodleOpt:setValue(true)
+            VitalsReadout_Options.applyToConstants()
+            check(VitalsReadout_Constants.GROUP_VISIBLE.moodles == true
+                    and moodleHeaderShown(),
+                "toggle ON restores the moodle block")
+        end
+    end
+end
+
 print("")
 if ok then
     print("loadcheck passed")

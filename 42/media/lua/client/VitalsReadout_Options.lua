@@ -96,14 +96,29 @@ local SLIDERS_DEF = {
       min = 1, max = 16, step = 1, scale = 0.25 },
 }
 
---- Section tickboxes, one per declared group plus the generated injuries block.
---- Built from C.GROUP_ORDER so a group added to Constants gets its toggle for
---- free and the two lists cannot fall out of step.
+--- Section tickboxes: one per declared group, plus the two GENERATED blocks
+--- (moodles, then injuries — the order the panel draws them).  Built from
+--- C.GROUPS so a group added to Constants gets its toggle for free.
+---
+--- The generated blocks must be listed HERE BY HAND, and forgetting one is a
+--- real shipped bug, not a hypothetical: from 2026-08-15 to 2026-08-17 the
+--- moodle block — by then the largest possible block in the panel, 26 types —
+--- was the only rendered block with no toggle, while this page's own
+--- description promised "Which blocks the panel draws."  The visibility
+--- plumbing existed end to end (C.GROUP_VISIBLE.moodles, Format's group
+--- check); only the tickbox was missing.  tests/loadcheck.lua now holds this
+--- list equal to C.GROUP_VISIBLE in both directions, so the next generated
+--- block fails the gate instead of silently shipping untoggleable.
 local function _sectionDefs()
     local out = {}
     for _, g in ipairs(C.GROUPS) do
         out[#out + 1] = { id = "sec_" .. g.id, group = g.id, name = g.title }
     end
+    out[#out + 1] = {
+        id = "sec_" .. C.MOODLE_GROUP_ID,
+        group = C.MOODLE_GROUP_ID,
+        name = C.MOODLE_GROUP_TITLE,
+    }
     out[#out + 1] = {
         id = "sec_" .. C.INJURY_GROUP_ID,
         group = C.INJURY_GROUP_ID,

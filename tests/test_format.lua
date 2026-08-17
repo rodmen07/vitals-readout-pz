@@ -348,15 +348,53 @@ return function(H)
                 assertEquals(capped[#capped].kind, "note")
             end)
 
-        it("singularises a single dropped row", function()
-            local s = snap({ hunger = 0.5, thirst = 0.5 },
-                           { hunger = { 0, 1 }, thirst = { 0, 1 } })
-            -- 3 rows (header + 2); budget 2 keeps 1 and drops 2... so use a
-            -- budget that drops exactly one.
+        it("reports at least two dropped rows -- the overflow plus the slot "
+            .. "the note itself displaced", function()
+            -- The singular "+1 more row" is UNREACHABLE by construction:
+            -- truncation keeps maxRows-1 content rows, so the smallest
+            -- possible overflow (#rows = maxRows + 1) already drops two --
+            -- the row that did not fit and the row the note displaced.
+            -- Format therefore carries no singular branch (a branch for a
+            -- string that cannot print is a small standing lie), and this
+            -- test pins the minimum at the tightest overflow there is.
+            -- (Its predecessor was named "singularises a single dropped row"
+            -- and, unavoidably, never exercised that.)
+            local s = snap({ hunger = 0.5, thirst = 0.5, fatigue = 0.5 },
+                           { hunger = { 0, 1 }, thirst = { 0, 1 },
+                             fatigue = { 0, 1 } })
+            local full = F.buildModel(s, { groups = ONLY_NEEDS,
+                rateFn = function() return nil end })
+            assertEquals(#full, 4, "header + three rows unbudgeted")
             local capped = F.buildModel(s, { groups = ONLY_NEEDS, maxRows = 3,
                 rateFn = function() return nil end })
-            assertEquals(#capped, 3, "3 rows fit exactly, no note needed")
-            assertNil(capped[3].label:find("more row"))
+            assertEquals(#capped, 3, "never exceeds the budget")
+            assertTrue(capped[3].label:find("+2 more rows", 1, true),
+                "the smallest overflow already drops TWO rows, got: "
+                .. capped[3].label)
+        end)
+
+        it("keeps the mod's own note strings ASCII-only", function()
+            -- The unproven-glyph doctrine: the moodle separator is an ASCII
+            -- hyphen and the temperature suffix is " C" because nothing has
+            -- proven PZ's Small font renders an em dash or a degree sign.
+            -- Notes draw in that same font, so the doctrine binds them too --
+            -- and both shipped notes carried an em dash until 2026-08-17.
+            -- Engine-provided text (moodle status names) is exempt: it is the
+            -- game's own, rendered by the game elsewhere by definition.
+            local function assertAscii(label)
+                assertNil(label:find("[\128-\255]"),
+                    "non-ASCII byte in a mod-authored note: " .. label)
+            end
+            -- Every note-producing path buildModel has:
+            assertAscii(F.buildModel(nil, {})[1].label)
+            local empty = F.buildModel(snap(), { groups = ONLY_NEEDS,
+                rateFn = function() return nil end })
+            assertAscii(empty[1].label)
+            local s = snap({ hunger = 0.5, thirst = 0.5 },
+                           { hunger = { 0, 1 }, thirst = { 0, 1 } })
+            local capped = F.buildModel(s, { groups = ONLY_NEEDS, maxRows = 2,
+                rateFn = function() return nil end })
+            assertAscii(capped[#capped].label)
         end)
 
         it("leaves the model alone when everything fits", function()
