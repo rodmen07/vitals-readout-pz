@@ -14,6 +14,21 @@ All notable changes to Vitals Readout are documented here.
 
 ### Added
 
+- **An install section in the README.** Since 2026-08-16 the README is a public landing page,
+  and it told a visitor everything except how to install the mod. Manual steps now lead the
+  page: the four payload items (`mod.info`, `poster.png`, `42\`, `common\`) copied into
+  `%USERPROFILE%\Zomboid\mods\vitals_readout`, replace-never-merge on update, dev files left
+  out — the same tree `deploy.ps1` produces, verified by executing the written steps literally
+  into a scratch directory and diffing the result against a real deploy (`diff -r` clean).
+  A new unit test (`tests/test_readme_install.lua`) holds the section's destination path and
+  payload list equal to what `deploy.ps1` actually copies — both sources read fresh on every
+  run, so a payload rename or a moved mods folder fails the gate instead of silently stranding
+  the public instructions. The Development section now also names what the checks need:
+  luacheck plus a lua interpreter (without lua, `check.ps1` *skips* the suites with a warning),
+  and a PZ install for loadcheck's engine cross-checks, which **fail hard rather than skip**
+  without one (deliberate, documented in the check itself; `VITALS_PZ_LUA` points them at a
+  non-default install path).
+
 - **The full moodle set, with the game's own status names** (owner direction 2026-08-16: "add
   status effects from positive and negative moodles"). The moodle block grows from the 11 members
   the engine's Lua references to all 26 moodles the engine's translation file names

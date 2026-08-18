@@ -18,5 +18,6 @@ dofile(client .. "VitalsReadout_Format.lua")
 
 dofile(here .. "/test_rates.lua")(H)
 dofile(here .. "/test_format.lua")(H)
+dofile(here .. "/test_readme_install.lua")(H, root)
 
 os.exit(H.report() and 0 or 1)

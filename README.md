@@ -11,6 +11,32 @@ Press **F7** to show or hide. Configure it under **Options > Mods > Vitals Reado
 
 ---
 
+## Install
+
+Grab the repo (clone it, or **Code → Download ZIP** on GitHub and unzip), then
+copy these four items into `%USERPROFILE%\Zomboid\mods\vitals_readout` (create
+that folder if it does not exist):
+
+- `mod.info`
+- `poster.png`
+- `42\`
+- `common\`
+
+**Updating an existing install?** Delete the old `42\` and `common\` folders
+first instead of copying over them. PZ loads every `.lua` it finds in the mod
+folder, so a file renamed between versions would otherwise survive as a stale
+copy and be loaded alongside its replacement. Replace, never merge.
+
+The rest of the repo — `tests\`, `check.ps1`, `deploy.ps1`, `.luacheckrc`, the
+docs — is development tooling the game has no use for; leave it out.
+
+Then enable **Vitals Readout** in-game under **Mods** and press **F7**.
+
+Working from a checkout on Windows? `.\deploy.ps1` from the repo root performs
+exactly these steps (including the delete-first) for you.
+
+---
+
 ## What it shows
 
 | Section | Contents |
@@ -126,6 +152,22 @@ failure classes nothing else catches:
 
 `deploy.ps1` replaces the `42/` and `common/` payloads rather than merging, so a
 renamed file cannot leave a stale copy behind for PZ to load alongside the new one.
+
+### What the checks need
+
+- **luacheck** and a **lua** interpreter on `PATH` (`check.ps1` falls back to
+  `C:\Program Files (x86)\Lua\5.1\lua.exe`; the mod targets PZ's embedded
+  Lua 5.1). Without lua the script **skips** both test suites with a warning
+  rather than failing — read its output, not just its exit code.
+- **A Project Zomboid install**, for `tests/loadcheck.lua`'s engine
+  cross-checks. It reads the game's own Lua from
+  `D:/SteamLibrary/steamapps/common/ProjectZomboid/media/lua` by default; set
+  `VITALS_PZ_LUA` to your install's `media/lua` if it lives elsewhere. Without
+  one, loadcheck **fails hard rather than skipping** — deliberate, because
+  "the authority was unreadable so we passed" is the fail-silent shape that
+  check exists against. If you cloned this without owning the game, expect
+  `check.ps1` to be red: the pure unit tests (`tests/run.lua`) are the part
+  that can pass anywhere.
 
 Lint config is `.luacheckrc`. Note that **211 (unused local) is deliberately not
 suppressed** — in a PZ mod an unused local is usually a load-time snapshot of a
